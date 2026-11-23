@@ -4,7 +4,8 @@ SoundFont（SF2 / SF3）を読み込み、REAPERのMIDIトラックから演奏�
 
 - インスタンスごとに1つのSoundFontを読み込み、ステレオで出力する。
 - ノート、ベロシティ、サステインペダル（CC64）、ピッチベンド、基本的なMIDI CCに対応する。
-- SoundFontのパスをREAPERプロジェクトに保存し、再度開いたときに読み込む。
+- 音色を名前やBank / Programで検索し、一覧から選べる。
+- SoundFontのパスと選択した音色をREAPERプロジェクトに保存する。
 
 ## REAPERで音を鳴らす
 
@@ -14,7 +15,7 @@ SoundFont（SF2 / SF3）を読み込み、REAPERのMIDIトラックから演奏�
 2. プラグインの **Browse...** を押し、SF2またはSF3ファイルを選ぶ。
 3. **Ready** が表示されたら、そのトラックのMIDIアイテムを再生する。
 
-Phase 1では Bank 0 / Program 0 を優先し、収録されていなければ Bank / Program の組が最小の音色を選ぶ。MIDIチャンネル1〜16で同じ音色を使用する。表示番号は0始まり。音色一覧と選択はPhase 2、MCP連携はPhase 3の範囲。
+読み込み直後は Bank 0 / Program 0 を優先し、収録されていなければ Bank / Program の組が最小の音色を選ぶ。**Search presets...** で絞り込み、一覧から音色を選べる。表示番号は0始まりで、MIDIチャンネル1〜16に同じ音色が適用される。
 
 保存したプロジェクトで **Load failed** と表示された場合は **Browse...** からファイルを選び直し、プロジェクトを保存する。SoundFontの実体は元のファイルに置いたまま使う。
 

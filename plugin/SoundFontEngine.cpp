@@ -55,6 +55,7 @@ struct SoundFontEngine::Synth
 
     fluid_settings_t* settings = nullptr;
     fluid_synth_t* handle = nullptr;
+    int soundFontId = FLUID_FAILED;
 
     ~Synth()
     {
@@ -68,7 +69,7 @@ struct SoundFontEngine::Synth
 SoundFontEngine::SoundFontEngine(double sampleRateToUse) : sampleRate(sampleRateToUse) {}
 SoundFontEngine::~SoundFontEngine() = default;
 
-bool SoundFontEngine::load(const juce::File& file, juce::String& error)
+bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> preferredPreset, juce::String& error)
 {
     if (!file.hasFileExtension("sf2;sf3") || !file.existsAsFile())
     {
@@ -99,9 +100,9 @@ bool SoundFontEngine::load(const juce::File& file, juce::String& error)
         return false;
     }
 
-    const int soundFontId = engine->fluid_synth_sfload(engine->handle, file.getFullPathName().toRawUTF8(), 0);
-    auto* soundFont = soundFontId == FLUID_FAILED ? nullptr
-        : engine->fluid_synth_get_sfont_by_id(engine->handle, soundFontId);
+    engine->soundFontId = engine->fluid_synth_sfload(engine->handle, file.getFullPathName().toRawUTF8(), 0);
+    auto* soundFont = engine->soundFontId == FLUID_FAILED ? nullptr
+        : engine->fluid_synth_get_sfont_by_id(engine->handle, engine->soundFontId);
     if (soundFont == nullptr)
     {
         error = "Could not read this SoundFont.";
@@ -110,36 +111,49 @@ bool SoundFontEngine::load(const juce::File& file, juce::String& error)
 
     // Prefer GM bank 0 / program 0. A custom bank may only contain other presets.
     engine->fluid_sfont_iteration_start(soundFont);
-    bool found = false;
+    auto entries = std::make_shared<std::vector<SoundFontPreset>>();
     while (auto* preset = engine->fluid_sfont_iteration_next(soundFont))
     {
         const auto candidateBank = engine->fluid_preset_get_banknum(preset);
         const auto candidateProgram = engine->fluid_preset_get_num(preset);
-        if (!found || std::make_pair(candidateBank, candidateProgram) < std::make_pair(bank, program))
-        {
-            bank = candidateBank;
-            program = candidateProgram;
-            presetName = juce::String::fromUTF8(engine->fluid_preset_get_name(preset));
-            found = true;
-        }
+        if (juce::isPositiveAndBelow(candidateBank, 65536) && juce::isPositiveAndBelow(candidateProgram, 128))
+            entries->push_back({ candidateBank, candidateProgram,
+                                 juce::String::fromUTF8(engine->fluid_preset_get_name(preset)) });
     }
 
-    if (!found)
+    if (entries->empty())
     {
         error = "This SoundFont has no presets.";
         return false;
     }
 
-    for (int channel = 0; channel < 16; ++channel)
-    {
-        if (engine->fluid_synth_program_select(engine->handle, channel, soundFontId, bank, program) != FLUID_OK)
-        {
-            error = "Could not activate the default preset.";
-            return false;
-        }
-    }
+    std::stable_sort(entries->begin(), entries->end(),
+                     [](const auto& a, const auto& b) { return a.key() < b.key(); });
+    entries->erase(std::unique(entries->begin(), entries->end(),
+                               [](const auto& a, const auto& b) { return a.key() == b.key(); }), entries->end());
+    const auto preferred = std::find_if(entries->begin(), entries->end(),
+                                        [&](const auto& preset) { return preset.key() == preferredPreset; });
 
     synth = std::move(engine);
+    if (!selectPreset(preferred != entries->end() ? preferred->key() : entries->front().key()))
+    {
+        error = "Could not activate the selected preset.";
+        return false;
+    }
+
+    presets = std::move(entries);
+    return true;
+}
+
+bool SoundFontEngine::selectPreset(uint32_t key)
+{
+    for (int channel = 0; channel < 16; ++channel)
+    {
+        if (synth->fluid_synth_program_select(synth->handle, channel, synth->soundFontId,
+                                             static_cast<int>(key >> 16), static_cast<int>(key & 0xffff)) != FLUID_OK)
+            return false;
+    }
+    selectedKey = key;
     return true;
 }
 

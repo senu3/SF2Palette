@@ -3,20 +3,30 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+struct SoundFontPreset
+{
+    int bank, program;
+    juce::String name;
+
+    uint32_t key() const { return (static_cast<uint32_t>(bank) << 16) | static_cast<uint32_t>(program); }
+    juce::String address() const { return "Bank " + juce::String(bank) + " / Program " + juce::String(program); }
+};
+
 class SoundFontEngine
 {
 public:
     explicit SoundFontEngine(double sampleRateToUse);
     ~SoundFontEngine();
 
-    bool load(const juce::File& file, juce::String& error);
+    bool load(const juce::File& file, std::optional<uint32_t> preferredPreset, juce::String& error);
+    bool selectPreset(uint32_t key);
     void render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi);
     void reset();
 
     const double sampleRate;
-    juce::String presetName;
-    int bank = 0;
-    int program = 0;
+    std::shared_ptr<const std::vector<SoundFontPreset>> presets;
+    uint32_t selectedKey = 0;
+    uint32_t generation = 0;
     SoundFontEngine* nextRetired = nullptr;
 
 private:

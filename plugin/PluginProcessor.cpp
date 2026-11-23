@@ -13,6 +13,11 @@ void deleteRetiredEngines(SoundFontEngine* engine)
         engine = next;
     }
 }
+
+uint64_t selectionFor(uint32_t generation, uint32_t key)
+{
+    return (static_cast<uint64_t>(generation) << 32) | key;
+}
 }
 
 SoundFontProcessor::SoundFontProcessor()
@@ -79,6 +84,13 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
 
     if (active != nullptr && audio.getNumChannels() >= 2 && active->sampleRate == playbackRate)
     {
+        const auto wanted = wantedSelection.load(std::memory_order_acquire);
+        if (active->presets && (wanted >> 32) == active->generation)
+        {
+            const auto key = static_cast<uint32_t>(wanted);
+            if (active->selectedKey != key)
+                active->selectPreset(key);
+        }
         if (resetRequested.exchange(false, std::memory_order_relaxed))
             active->reset();
         if (audio.getNumSamples() > 0)
@@ -91,6 +103,7 @@ void SoundFontProcessor::openSoundFont(const juce::File& file)
 {
     std::lock_guard lock(controlMutex);
     requestedPath = file.getFullPathName();
+    requestedPreset.reset();
     restoring = false;
     notifyOnLoad = true;
     scheduleLoad();
@@ -100,6 +113,27 @@ SoundFontProcessor::SoundFontStatus SoundFontProcessor::getSoundFontStatus() con
 {
     std::lock_guard lock(controlMutex);
     return status;
+}
+
+bool SoundFontProcessor::requestPreset(uint32_t generation, uint32_t key)
+{
+    {
+        std::lock_guard lock(controlMutex);
+        if (status.loading || status.generation() != generation || status.presets == nullptr
+            || std::none_of(status.presets->begin(), status.presets->end(),
+                            [key](const auto& preset) { return preset.key() == key; }))
+            return false;
+
+        if (status.presetKey() == key)
+            return true;
+
+        savedPreset = requestedPreset = key;
+        status.selection = selectionFor(generation, key);
+        wantedSelection.store(status.selection, std::memory_order_release);
+    }
+
+    triggerAsyncUpdate();
+    return true;
 }
 
 void SoundFontProcessor::scheduleLoad()
@@ -135,6 +169,8 @@ void SoundFontProcessor::loadOnWorker()
         const auto version = requestedVersion;
         const auto path = requestedPath;
         const auto previousPath = savedPath;
+        const auto preferredPreset = requestedPreset;
+        const auto previousPreset = savedPreset;
         const auto rate = requestedRate;
         const auto fromProject = restoring;
         lock.unlock();
@@ -142,7 +178,7 @@ void SoundFontProcessor::loadOnWorker()
         auto engine = std::make_unique<SoundFontEngine>(rate);
         juce::String error;
         const juce::File file(path);
-        const bool loaded = path.isNotEmpty() && engine->load(file, error);
+        const bool loaded = path.isNotEmpty() && engine->load(file, preferredPreset, error);
         auto activeFile = loaded ? file : juce::File();
 
         if (!loaded)
@@ -155,7 +191,7 @@ void SoundFontProcessor::loadOnWorker()
             {
                 juce::String fallbackError;
                 const juce::File previousFile(previousPath);
-                if (engine->load(previousFile, fallbackError))
+                if (engine->load(previousFile, previousPreset, fallbackError))
                     activeFile = previousFile;
                 else
                     engine = std::make_unique<SoundFontEngine>(rate);
@@ -175,9 +211,17 @@ void SoundFontProcessor::loadOnWorker()
         if (engine)
         {
             status.fileName = activeFile.getFileName();
-            status.presetName = engine->presetName;
-            status.detail = activeFile == juce::File() ? juce::String()
-                : "Bank " + juce::String(engine->bank) + "  /  Program " + juce::String(engine->program);
+            status.presets = engine->presets;
+            engine->generation = ++nextGeneration;
+            status.selection = engine->presets ? selectionFor(engine->generation, engine->selectedKey) : 0;
+            if (engine->presets)
+                savedPreset = engine->selectedKey;
+            else if (fromProject)
+                savedPreset = preferredPreset;
+            else if (path.isEmpty())
+                savedPreset.reset();
+
+            wantedSelection.store(status.selection, std::memory_order_release);
             superseded = pending.exchange(engine.release(), std::memory_order_acq_rel);
             publishedRate = rate;
         }
@@ -186,6 +230,7 @@ void SoundFontProcessor::loadOnWorker()
             savedPath = path;
         const bool changedInEditor = loaded && notifyOnLoad;
         requestedPath = savedPath;
+        requestedPreset = savedPreset;
         restoring = false;
         notifyOnLoad = false;
         status.error = error.isEmpty() ? juce::String() : file.getFileName() + ": " + error;
@@ -209,10 +254,15 @@ void SoundFontProcessor::handleAsyncUpdate()
 void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
 {
     juce::XmlElement state("SoundFontMCP");
-    state.setAttribute("version", 1);
+    state.setAttribute("version", 2);
     {
         std::lock_guard lock(controlMutex);
         state.setAttribute("soundFontPath", savedPath);
+        if (savedPreset)
+        {
+            state.setAttribute("bank", static_cast<int>(*savedPreset >> 16));
+            state.setAttribute("program", static_cast<int>(*savedPreset & 0xffff));
+        }
     }
     copyXmlToBinary(state, destination);
 }
@@ -220,16 +270,27 @@ void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
 void SoundFontProcessor::setStateInformation(const void* data, int length)
 {
     const auto state = getXmlFromBinary(data, length);
-    if (state == nullptr || !state->hasTagName("SoundFontMCP") || state->getIntAttribute("version") != 1)
+    if (state == nullptr || !state->hasTagName("SoundFontMCP"))
+        return;
+
+    const auto version = state->getIntAttribute("version");
+    if (version != 1 && version != 2)
         return;
 
     const auto path = state->getStringAttribute("soundFontPath");
     if (path.isNotEmpty() && !juce::File::isAbsolutePath(path))
         return;
 
+    std::optional<uint32_t> preset;
+    const auto bank = state->getIntAttribute("bank", -1);
+    const auto program = state->getIntAttribute("program", -1);
+    if (version == 2 && juce::isPositiveAndBelow(bank, 65536) && juce::isPositiveAndBelow(program, 128))
+        preset = SoundFontPreset { bank, program, {} }.key();
+
     // Host state restore may immediately precede offline rendering.
     std::unique_lock lock(controlMutex);
     requestedPath = path;
+    requestedPreset = preset;
     restoring = true;
     notifyOnLoad = false;
     scheduleLoad();

@@ -37,10 +37,19 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     browseButton.setColour(juce::TextButton::textColourOffId, background);
     browseButton.onClick = [this] { browse(); };
     addAndMakeVisible(browseButton);
+    search.setName("Search presets");
+    search.setTextToShowWhenEmpty("Search presets...", muted);
+    search.setColour(juce::TextEditor::backgroundColourId, panel);
+    search.setColour(juce::TextEditor::textColourId, foreground);
+    search.onTextChange = [this] { filterPresets(); };
+    addAndMakeVisible(search);
+    presetList.setRowHeight(34);
+    presetList.setColour(juce::ListBox::backgroundColourId, panel);
+    addAndMakeVisible(presetList);
 
     setResizable(true, true);
-    setResizeLimits(440, 330, 1100, 540);
-    setSize(570, 330);
+    setResizeLimits(440, 440, 1100, 880);
+    setSize(570, 530);
     refresh();
     startTimerHz(12);
 }
@@ -78,7 +87,9 @@ void SoundFontEditor::resized()
     browseButton.setBounds(width - 126, 131, 88, 31);
     preset.setBounds(40, 215, width - 80, 24);
     address.setBounds(40, 239, width - 80, 20);
-    message.setBounds(25, 272, width - 50, 50);
+    search.setBounds(24, 282, width - 48, 32);
+    presetList.setBounds(24, 322, width - 48, getHeight() - 371);
+    message.setBounds(25, getHeight() - 47, width - 50, 38);
 }
 
 void SoundFontEditor::browse()
@@ -103,11 +114,24 @@ void SoundFontEditor::timerCallback()
 
 void SoundFontEditor::refresh()
 {
+    const auto oldPresets = status.presets;
     status = instrument.getSoundFontStatus();
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
-    preset.setText(status.presetName.isEmpty() ? juce::String(juce::CharPointer_UTF8("—")) : status.presetName,
-                   juce::dontSendNotification);
-    address.setText(status.detail, juce::dontSendNotification);
+    const SoundFontPreset* selected = nullptr;
+    if (status.presets)
+    {
+        const auto it = std::find_if(status.presets->begin(), status.presets->end(),
+                                    [this](const auto& entry) { return entry.key() == status.presetKey(); });
+        if (it != status.presets->end())
+            selected = &*it;
+    }
+    preset.setText(selected ? selected->name : "-", juce::dontSendNotification);
+    address.setText(selected ? selected->address() : juce::String(), juce::dontSendNotification);
+    presetList.setEnabled(!status.loading && status.presets != nullptr);
+    if (status.presets != oldPresets)
+        filterPresets();
+    else
+        syncSelectedRow();
     message.setText(status.error, juce::dontSendNotification);
     const auto state = status.loading ? "Loading..."
         : status.error.isNotEmpty() ? "Load failed"
@@ -116,4 +140,78 @@ void SoundFontEditor::refresh()
     loadState.setColour(juce::Label::textColourId,
         status.error.isNotEmpty() ? errorColour : status.fileName.isNotEmpty() ? accent : muted);
     repaint();
+}
+
+void SoundFontEditor::filterPresets()
+{
+    const juce::ScopedValueSetter<bool> syncing(syncingSelection, true);
+    filteredRows.clear();
+    if (status.presets)
+    {
+        const auto query = search.getText().trim();
+        for (size_t i = 0; i < status.presets->size(); ++i)
+        {
+            const auto& entry = (*status.presets)[i];
+            if (query.isEmpty() || entry.name.containsIgnoreCase(query) || entry.address().containsIgnoreCase(query))
+                filteredRows.push_back(i);
+        }
+    }
+    presetList.updateContent();
+    syncSelectedRow();
+}
+
+void SoundFontEditor::syncSelectedRow()
+{
+    const juce::ScopedValueSetter<bool> syncing(syncingSelection, true);
+    for (int row = 0; row < getNumRows(); ++row)
+    {
+        if (presetAt(row)->key() == status.presetKey())
+        {
+            presetList.selectRow(row, false);
+            return;
+        }
+    }
+    presetList.deselectAllRows();
+}
+
+int SoundFontEditor::getNumRows()
+{
+    return static_cast<int>(filteredRows.size());
+}
+
+const SoundFontPreset* SoundFontEditor::presetAt(int row) const
+{
+    return status.presets && juce::isPositiveAndBelow(row, static_cast<int>(filteredRows.size()))
+        ? &(*status.presets)[filteredRows[static_cast<size_t>(row)]] : nullptr;
+}
+
+juce::String SoundFontEditor::getNameForRow(int row)
+{
+    if (const auto* entry = presetAt(row))
+        return entry->name + ", " + entry->address();
+    return {};
+}
+
+void SoundFontEditor::paintListBoxItem(int row, juce::Graphics& graphics, int width, int height, bool selected)
+{
+    if (const auto* entry = presetAt(row))
+    {
+        graphics.fillAll(selected ? juce::Colour(0xff344a4d) : panel);
+        graphics.setColour(foreground);
+        graphics.setFont(type(14.0f, selected ? juce::Font::bold : juce::Font::plain));
+        graphics.drawText(entry->name, 12, 0, width - 152, height, juce::Justification::centredLeft);
+        graphics.setColour(muted);
+        graphics.setFont(type(12.0f));
+        graphics.drawText(entry->address(), width - 136, 0, 124, height, juce::Justification::centredRight);
+    }
+}
+
+void SoundFontEditor::selectedRowsChanged(int row)
+{
+    if (!syncingSelection)
+        if (const auto* entry = presetAt(row))
+        {
+            instrument.requestPreset(status.generation(), entry->key());
+            refresh();
+        }
 }

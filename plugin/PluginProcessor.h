@@ -13,13 +13,18 @@ class SoundFontProcessor final : public juce::AudioProcessor, private juce::Asyn
 public:
     struct SoundFontStatus
     {
-        juce::String fileName, presetName, detail, error;
+        juce::String fileName, error;
+        std::shared_ptr<const std::vector<SoundFontPreset>> presets;
+        uint64_t selection = 0;
         bool loading = false;
+
+        uint32_t generation() const { return static_cast<uint32_t>(selection >> 32); }
+        uint32_t presetKey() const { return static_cast<uint32_t>(selection); }
 
         bool operator==(const SoundFontStatus& other) const
         {
-            return std::tie(fileName, presetName, detail, error, loading)
-                == std::tie(other.fileName, other.presetName, other.detail, other.error, other.loading);
+            return std::tie(fileName, error, presets, selection, loading)
+                == std::tie(other.fileName, other.error, other.presets, other.selection, other.loading);
         }
     };
 
@@ -28,6 +33,7 @@ public:
 
     void openSoundFont(const juce::File& file);
     SoundFontStatus getSoundFontStatus() const;
+    bool requestPreset(uint32_t generation, uint32_t key);
 
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
@@ -58,6 +64,7 @@ private:
 
     // These pointers transfer exclusive ownership. Only the audio thread uses active.
     std::atomic<SoundFontEngine*> pending { nullptr }, retired { nullptr };
+    std::atomic<uint64_t> wantedSelection { 0 };
     SoundFontEngine* active = nullptr;
     std::atomic<bool> resetRequested { false };
     double playbackRate = 44100.0;
@@ -66,6 +73,8 @@ private:
     std::condition_variable workChanged;
     SoundFontStatus status;
     juce::String savedPath, requestedPath;
+    std::optional<uint32_t> savedPreset, requestedPreset;
+    uint32_t nextGeneration = 0;
     double requestedRate = 44100.0;
     size_t requestedVersion = 0, finishedVersion = 0;
     bool restoring = false, notifyOnLoad = false, stopping = false;

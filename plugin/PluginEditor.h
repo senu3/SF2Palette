@@ -3,7 +3,7 @@
 
 #include "PluginProcessor.h"
 
-class SoundFontEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class SoundFontEditor final : public juce::AudioProcessorEditor, private juce::Timer, private juce::ListBoxModel
 {
 public:
     explicit SoundFontEditor(SoundFontProcessor& processor);
@@ -12,13 +12,24 @@ public:
 
 private:
     void timerCallback() override;
+    int getNumRows() override;
+    juce::String getNameForRow(int row) override;
+    void paintListBoxItem(int row, juce::Graphics& graphics, int width, int height, bool selected) override;
+    void selectedRowsChanged(int row) override;
     void browse();
     void refresh();
+    void filterPresets();
+    void syncSelectedRow();
+    const SoundFontPreset* presetAt(int row) const;
 
     SoundFontProcessor& instrument;
     SoundFontProcessor::SoundFontStatus status;
     juce::TextButton browseButton { "Browse..." };
     juce::Label filename, preset, address, message, loadState;
+    juce::TextEditor search;
+    std::vector<size_t> filteredRows;
+    bool syncingSelection = false;
+    juce::ListBox presetList { "Presets", this };
     std::unique_ptr<juce::FileChooser> chooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SoundFontEditor)
