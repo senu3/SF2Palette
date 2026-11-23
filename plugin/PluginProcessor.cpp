@@ -88,7 +88,8 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
     if (active != nullptr && audio.getNumChannels() >= 2 && active->sampleRate == playbackRate)
     {
         const auto wanted = wantedSelection.load(std::memory_order_acquire);
-        if (active->presets && (wanted >> 32) == active->generation)
+        if (active->presets && (wanted >> 32) == active->generation
+            && appliedSelection.load(std::memory_order_relaxed) != wanted)
         {
             const auto key = static_cast<uint32_t>(wanted);
             if (active->selectedKey == key || active->selectPreset(key))

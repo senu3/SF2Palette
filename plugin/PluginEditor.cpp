@@ -44,7 +44,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(copyIdButton);
     connection.setColour(juce::Label::textColourId, muted);
 
-    search.setName("Search presets");
+    search.setTitle("Search presets");
     search.setTextToShowWhenEmpty("Search presets...", muted);
     search.setColour(juce::TextEditor::backgroundColourId, panel);
     search.setColour(juce::TextEditor::textColourId, foreground);

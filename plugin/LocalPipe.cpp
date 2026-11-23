@@ -87,6 +87,36 @@ bool localSoundFontPath(const juce::String& path)
     return (driveType == DRIVE_FIXED || driveType == DRIVE_REMOVABLE || driveType == DRIVE_RAMDISK)
         && (path.endsWithIgnoreCase(".sf2") || path.endsWithIgnoreCase(".sf3"));
 }
+
+juce::var parseRequest(const char* data, int size)
+{
+    if (std::memchr(data, 0, static_cast<size_t>(size)) != nullptr
+        || !juce::CharPointer_UTF8::isValidString(data, size))
+        return {};
+
+    // Requests contain only scalar properties. Reject nested JSON before recursive parsing.
+    bool quoted = false;
+    bool escaped = false;
+    int depth = 0;
+    for (const char ch : std::string_view(data, static_cast<size_t>(size)))
+    {
+        if (quoted)
+        {
+            if (!escaped && ch == '"')
+                quoted = false;
+            escaped = !escaped && ch == '\\';
+        }
+        else if (ch == '"')
+        {
+            quoted = true;
+        }
+        else if (ch == '[' || ch == ']' || (ch == '{' && ++depth > 1) || (ch == '}' && --depth < 0))
+        {
+            return {};
+        }
+    }
+    return juce::JSON::parse(juce::String::fromUTF8(data, size));
+}
 }
 
 LocalPipe::LocalPipe(SoundFontProcessor& processor) : instrument(processor)
@@ -148,10 +178,7 @@ void LocalPipe::run()
         const auto read = ReadFile(pipe.value, buffer.data(), maxRequestBytes, &bytes, &io);
         if (finishIo(pipe.value, io, stopEvent, read, bytes, 2000) && bytes != 0)
         {
-            const auto valid = std::memchr(buffer.data(), 0, bytes) == nullptr
-                && juce::CharPointer_UTF8::isValidString(buffer.data(), static_cast<int>(bytes));
-            const auto request = valid
-                ? juce::JSON::parse(juce::String::fromUTF8(buffer.data(), static_cast<int>(bytes))) : juce::var();
+            const auto request = parseRequest(buffer.data(), static_cast<int>(bytes));
             auto reply = juce::JSON::toString(dispatch(request), true);
             if (reply.getNumBytesAsUTF8() > maxReplyBytes)
                 reply = juce::JSON::toString(failure("Preset list exceeds the response limit."), true);
@@ -194,6 +221,7 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     }
 
     const auto status = instrument.getSoundFontStatus();
+    auto requestedSelection = status.selection;
     if (method == "select_preset")
     {
         const auto& bank = object->getProperty("bank");
@@ -204,6 +232,7 @@ juce::var LocalPipe::dispatch(const juce::var& request)
         const auto key = SoundFontPreset { static_cast<int>(bank), static_cast<int>(program), {} }.key();
         if (!instrument.requestPreset(status.generation(), key))
             return failure("Preset unavailable or SoundFont loading.");
+        requestedSelection = (static_cast<uint64_t>(status.generation()) << 32) | key;
     }
     else if (method != "get_current_state" && method != "get_presets")
     {
@@ -211,6 +240,8 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     }
 
     const auto current = method == "select_preset" ? instrument.getSoundFontStatus() : status;
+    if (method == "select_preset" && current.selection != requestedSelection)
+        return failure("Preset selection was superseded.");
     auto result = juce::DynamicObject::Ptr(new juce::DynamicObject());
     result->setProperty("instance_id", instanceId);
     result->setProperty("plugin_name", instrument.getName());
@@ -218,7 +249,8 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     result->setProperty("soundfont", current.fileName);
     result->setProperty("loading", current.loading);
     result->setProperty("error", current.error);
-    result->setProperty("preset_applied", instrument.hasAppliedSelection(current.selection));
+    const bool applied = instrument.hasAppliedSelection(current.selection);
+    result->setProperty("preset_applied", applied);
     auto selected = juce::var();
     juce::Array<juce::var> presets;
     if (current.presets)
@@ -235,6 +267,9 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     if (method == "get_presets")
         result->setProperty("presets", juce::var(std::move(presets)));
     if (method == "select_preset")
+    {
         result->setProperty("accepted", true);
+        result->setProperty("success", applied);
+    }
     return result.get();
 }

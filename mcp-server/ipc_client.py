@@ -8,6 +8,7 @@ import win32con
 import win32event
 import win32file
 import win32pipe
+import win32security
 
 PIPE_DIRECTORY = "\\\\.\\pipe\\"
 PIPE_PREFIX = "SoundFontMCP.v1."
@@ -58,7 +59,10 @@ def request(instance_id: str, method: str, **arguments) -> dict:
             raise PipeError("Instance unavailable or busy. Refresh list_instances.") from exc
         handle = win32file.CreateFile(
             name, win32con.GENERIC_READ | win32con.GENERIC_WRITE, 0, None,
-            win32con.OPEN_EXISTING, win32con.FILE_FLAG_OVERLAPPED, None,
+            win32con.OPEN_EXISTING,
+            win32con.FILE_FLAG_OVERLAPPED | win32con.SECURITY_SQOS_PRESENT
+            | (win32security.SecurityIdentification << 16),
+            None,
         )
         try:
             win32pipe.SetNamedPipeHandleState(handle, win32pipe.PIPE_READMODE_MESSAGE, None, None)
