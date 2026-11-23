@@ -144,8 +144,7 @@ bool SoundFontProcessor::requestPreset(uint32_t generation, uint32_t key)
     {
         std::lock_guard lock(controlMutex);
         if (status.loading || status.generation() != generation || status.presets == nullptr
-            || std::none_of(status.presets->begin(), status.presets->end(),
-                            [key](const auto& preset) { return preset.key() == key; }))
+            || findPreset(*status.presets, key) == nullptr)
             return false;
 
         if (status.presetKey() == key)

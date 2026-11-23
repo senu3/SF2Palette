@@ -96,9 +96,10 @@ std::optional<PerformanceShaper::NoteOn> PerformanceShaper::noteOn(int sample, i
     const auto start = delayed.begin();
     const auto end = start + static_cast<std::ptrdiff_t>(delayedCount);
     const auto due = when + delay;
-    const auto slot = std::upper_bound(start, end, due, [](int64_t time, const NoteOn& entry)
+    // Earliest notes come off the back. Insert before ties so they play in arrival order.
+    const auto slot = std::lower_bound(start, end, due, [](const NoteOn& entry, int64_t time)
     {
-        return time < entry.when;
+        return entry.when > time;
     });
     std::move_backward(slot, end, end + 1);
     *slot = { due, channel, pitch, shaped };
@@ -138,13 +139,10 @@ void PerformanceShaper::clearChannel(int channel)
 
 std::optional<PerformanceShaper::NoteOn> PerformanceShaper::takeBefore(int sample)
 {
-    if (delayedCount == 0 || delayed.front().when >= position + sample)
+    if (delayedCount == 0 || delayed[delayedCount - 1].when >= position + sample)
         return std::nullopt;
 
-    const auto note = delayed.front();
-    std::move(delayed.begin() + 1, delayed.begin() + static_cast<std::ptrdiff_t>(delayedCount), delayed.begin());
-    --delayedCount;
-    return note;
+    return delayed[--delayedCount];
 }
 
 int PerformanceShaper::sampleOffset(const NoteOn& note) const

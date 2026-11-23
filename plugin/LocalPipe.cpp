@@ -255,13 +255,11 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     juce::Array<juce::var> presets;
     if (current.presets)
     {
-        for (const auto& entry : *current.presets)
-        {
-            if (entry.key() == current.presetKey())
-                selected = describePreset(entry);
-            if (method == "get_presets")
+        if (const auto* entry = findPreset(*current.presets, current.presetKey()))
+            selected = describePreset(*entry);
+        if (method == "get_presets")
+            for (const auto& entry : *current.presets)
                 presets.add(describePreset(entry));
-        }
     }
     result->setProperty("preset", selected);
     if (method == "get_presets")

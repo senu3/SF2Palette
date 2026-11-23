@@ -14,6 +14,8 @@ struct SoundFontPreset
     juce::String address() const { return "Bank " + juce::String(bank) + " / Program " + juce::String(program); }
 };
 
+const SoundFontPreset* findPreset(const std::vector<SoundFontPreset>& presets, uint32_t key);
+
 class SoundFontEngine
 {
 public:

@@ -160,14 +160,7 @@ void SoundFontEditor::refresh()
     const auto oldPresets = status.presets;
     status = instrument.getSoundFontStatus();
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
-    const SoundFontPreset* selected = nullptr;
-    if (status.presets)
-    {
-        const auto it = std::find_if(status.presets->begin(), status.presets->end(),
-                                    [this](const auto& entry) { return entry.key() == status.presetKey(); });
-        if (it != status.presets->end())
-            selected = &*it;
-    }
+    const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     preset.setText(selected ? selected->name : "-", juce::dontSendNotification);
     address.setText(selected ? selected->address() : juce::String(), juce::dontSendNotification);
     presetList.setEnabled(!status.loading && status.presets != nullptr);

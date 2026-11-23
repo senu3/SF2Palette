@@ -169,12 +169,10 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
                      [](const auto& a, const auto& b) { return a.key() < b.key(); });
     entries->erase(std::unique(entries->begin(), entries->end(),
                                [](const auto& a, const auto& b) { return a.key() == b.key(); }), entries->end());
-    const auto preferred = std::find_if(entries->begin(), entries->end(),
-                                        [&](const auto& preset) { return preset.key() == preferredPreset; });
-
     synth = std::move(engine);
     presets = entries;
-    if (!selectPreset(preferred != entries->end() ? preferred->key() : entries->front().key()))
+    const auto* preferred = preferredPreset ? findPreset(*entries, *preferredPreset) : nullptr;
+    if (!selectPreset(preferred ? preferred->key() : entries->front().key()))
     {
         error = "Could not activate the selected preset.";
         return false;
@@ -183,11 +181,17 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
     return true;
 }
 
+const SoundFontPreset* findPreset(const std::vector<SoundFontPreset>& presets, uint32_t key)
+{
+    const auto entry = std::lower_bound(presets.begin(), presets.end(), key,
+                                       [](const auto& preset, uint32_t value) { return preset.key() < value; });
+    return entry != presets.end() && entry->key() == key ? &*entry : nullptr;
+}
+
 bool SoundFontEngine::selectPreset(uint32_t key)
 {
-    const auto entry = std::lower_bound(presets->begin(), presets->end(), key,
-                                       [](const auto& preset, uint32_t value) { return preset.key() < value; });
-    if (entry == presets->end() || entry->key() != key)
+    const auto* entry = findPreset(*presets, key);
+    if (entry == nullptr)
         return false;
 
     for (int channel = 0; channel < 16; ++channel)
