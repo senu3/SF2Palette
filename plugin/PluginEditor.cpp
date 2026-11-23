@@ -20,7 +20,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     : AudioProcessorEditor(processor), instrument(processor)
 {
     setOpaque(true);
-    for (auto* label : { &filename, &preset, &address, &message, &loadState })
+    for (auto* label : { &filename, &preset, &address, &message, &loadState, &connection })
     {
         label->setColour(juce::Label::textColourId, foreground);
         label->setFont(type(14.0f));
@@ -37,6 +37,13 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     browseButton.setColour(juce::TextButton::textColourOffId, background);
     browseButton.onClick = [this] { browse(); };
     addAndMakeVisible(browseButton);
+    copyIdButton.onClick = [this]
+    {
+        juce::SystemClipboard::copyTextToClipboard(instrument.getInstanceId());
+    };
+    addAndMakeVisible(copyIdButton);
+    connection.setColour(juce::Label::textColourId, muted);
+
     search.setName("Search presets");
     search.setTextToShowWhenEmpty("Search presets...", muted);
     search.setColour(juce::TextEditor::backgroundColourId, panel);
@@ -74,9 +81,8 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
-    if (status.error.isEmpty())
-        graphics.drawText("MIDI channels 1-16  /  Stereo output", 25, getHeight() - 35,
-                          width, 20, juce::Justification::centredLeft);
+    graphics.setColour(panel);
+    graphics.drawHorizontalLine(getHeight() - 44, 24.0f, static_cast<float>(getWidth() - 24));
 }
 
 void SoundFontEditor::resized()
@@ -88,8 +94,10 @@ void SoundFontEditor::resized()
     preset.setBounds(40, 215, width - 80, 24);
     address.setBounds(40, 239, width - 80, 20);
     search.setBounds(24, 282, width - 48, 32);
-    presetList.setBounds(24, 322, width - 48, getHeight() - 371);
-    message.setBounds(25, getHeight() - 47, width - 50, 38);
+    presetList.setBounds(24, 322, width - 48, getHeight() - 407);
+    message.setBounds(25, getHeight() - 80, width - 50, 32);
+    connection.setBounds(25, getHeight() - 38, width - 145, 28);
+    copyIdButton.setBounds(width - 110, getHeight() - 36, 86, 26);
 }
 
 void SoundFontEditor::browse()
@@ -110,6 +118,9 @@ void SoundFontEditor::timerCallback()
 {
     if (!(status == instrument.getSoundFontStatus()))
         refresh();
+    const auto connectionText = "MCP: " + instrument.getConnectionStatus();
+    if (connection.getText() != connectionText)
+        connection.setText(connectionText, juce::dontSendNotification);
 }
 
 void SoundFontEditor::refresh()

@@ -8,6 +8,8 @@
 #include <thread>
 #include <tuple>
 
+class LocalPipe;
+
 class SoundFontProcessor final : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
@@ -34,6 +36,9 @@ public:
     void openSoundFont(const juce::File& file);
     SoundFontStatus getSoundFontStatus() const;
     bool requestPreset(uint32_t generation, uint32_t key);
+    bool hasAppliedSelection(uint64_t selection) const;
+    juce::String getInstanceId() const;
+    juce::String getConnectionStatus() const;
 
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
@@ -64,7 +69,7 @@ private:
 
     // These pointers transfer exclusive ownership. Only the audio thread uses active.
     std::atomic<SoundFontEngine*> pending { nullptr }, retired { nullptr };
-    std::atomic<uint64_t> wantedSelection { 0 };
+    std::atomic<uint64_t> wantedSelection { 0 }, appliedSelection { 0 };
     SoundFontEngine* active = nullptr;
     std::atomic<bool> resetRequested { false };
     double playbackRate = 44100.0;
@@ -79,6 +84,7 @@ private:
     size_t requestedVersion = 0, finishedVersion = 0;
     bool restoring = false, notifyOnLoad = false, stopping = false;
     std::thread worker;
+    std::unique_ptr<LocalPipe> localPipe;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SoundFontProcessor)
 };

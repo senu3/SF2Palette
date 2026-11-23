@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "LocalPipe.h"
 
 namespace
 {
@@ -22,12 +23,14 @@ uint64_t selectionFor(uint32_t generation, uint32_t key)
 
 SoundFontProcessor::SoundFontProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      worker([this] { loadOnWorker(); })
+      worker([this] { loadOnWorker(); }),
+      localPipe(std::make_unique<LocalPipe>(*this))
 {
 }
 
 SoundFontProcessor::~SoundFontProcessor()
 {
+    localPipe.reset();
     {
         std::lock_guard lock(controlMutex);
         stopping = true;
@@ -88,8 +91,8 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
         if (active->presets && (wanted >> 32) == active->generation)
         {
             const auto key = static_cast<uint32_t>(wanted);
-            if (active->selectedKey != key)
-                active->selectPreset(key);
+            if (active->selectedKey == key || active->selectPreset(key))
+                appliedSelection.store(wanted, std::memory_order_release);
         }
         if (resetRequested.exchange(false, std::memory_order_relaxed))
             active->reset();
@@ -134,6 +137,25 @@ bool SoundFontProcessor::requestPreset(uint32_t generation, uint32_t key)
 
     triggerAsyncUpdate();
     return true;
+}
+
+bool SoundFontProcessor::hasAppliedSelection(uint64_t selection) const
+{
+    return selection != 0 && appliedSelection.load(std::memory_order_acquire) == selection;
+}
+
+juce::String SoundFontProcessor::getInstanceId() const
+{
+    return localPipe->instanceId;
+}
+
+juce::String SoundFontProcessor::getConnectionStatus() const
+{
+    if (!localPipe->available.load())
+        return "Unavailable";
+    const auto lastRequest = localPipe->lastRequest.load();
+    return lastRequest != 0 && juce::Time::getMillisecondCounter() - lastRequest < 5000
+        ? "Active" : "Available";
 }
 
 void SoundFontProcessor::scheduleLoad()

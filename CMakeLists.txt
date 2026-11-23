@@ -39,6 +39,7 @@ juce_add_plugin(SoundFontMCP
 )
 
 target_sources(SoundFontMCP PRIVATE
+    plugin/LocalPipe.cpp
     plugin/PluginEditor.cpp
     plugin/PluginProcessor.cpp
     plugin/SoundFontEngine.cpp

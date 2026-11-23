@@ -25,7 +25,8 @@ private:
     SoundFontProcessor& instrument;
     SoundFontProcessor::SoundFontStatus status;
     juce::TextButton browseButton { "Browse..." };
-    juce::Label filename, preset, address, message, loadState;
+    juce::TextButton copyIdButton { "Copy ID" };
+    juce::Label filename, preset, address, message, loadState, connection;
     juce::TextEditor search;
     std::vector<size_t> filteredRows;
     bool syncingSelection = false;

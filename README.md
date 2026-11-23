@@ -19,6 +19,35 @@ SoundFont（SF2 / SF3）を読み込み、REAPERのMIDIトラックから演奏�
 
 保存したプロジェクトで **Load failed** と表示された場合は **Browse...** からファイルを選び直し、プロジェクトを保存する。SoundFontの実体は元のファイルに置いたまま使う。
 
+## MCPから音色を操作する
+
+WindowsでPython 3.11以上を使う。ソースのルートで依存を準備する。
+
+```powershell
+uv sync --project mcp-server --locked
+```
+
+MCPクライアントにstdioサーバーを登録する。例中のパスは実際のチェックアウト先に置き換える。
+
+```json
+{
+  "mcpServers": {
+    "soundfont": {
+      "command": "C:/path/to/soundfont-VSTi/mcp-server/.venv/Scripts/python.exe",
+      "args": ["C:/path/to/soundfont-VSTi/mcp-server/server.py"]
+    }
+  }
+}
+```
+
+1. REAPERのトラックにSoundFont MCPを追加する。
+2. `list_instances` で対象のIDを確認する。プラグインの **Copy ID** からも取得できる。
+3. `get_presets` で音色を確認し、`select_preset` にIDとBank / Programを渡す。
+
+`preset_applied` は音声処理が音色変更を反映すると `true` になる。停止中のDAWは次の再生まで処理を保留することがある。`load_soundfont` は読み込みを受け付けた時点で応答する。`get_current_state` の `loading` と `error` で結果を確認できる。
+
+GUIの **MCP: Available** はローカル操作を受け付ける状態、**MCP: Active** は直近5秒以内にリクエストを受けた状態を示す。VST3は同じWindowsユーザーからのローカル接続を受け付ける。名前付きパイプはインスタンスの終了とともに閉じ、IDは起動ごとに変わる。
+
 ## ソースからビルドする
 
 Visual Studioの **C++によるデスクトップ開発** ワークロード（MSVC x64、Windows SDK、CMake）とCMake 3.24以上を使用する。初回構成時に固定版の依存ライブラリをGitHubから取得する。
@@ -41,5 +70,7 @@ cmake --build build --target SoundFontMCP_VST3
 | JUCE | 8.0.12。AGPLv3を選択。[JUCEのライセンス](https://github.com/juce-framework/JUCE/blob/8.0.12/LICENSE.md) |
 | VST3 SDK | JUCE 8.0.12同梱版。MIT。[SDKのライセンス](https://github.com/juce-framework/JUCE/blob/8.0.12/modules/juce_audio_processors_headless/format_types/VST3_SDK/LICENSE.txt) |
 | FluidSynth | 2.4.8のWindows x64公式DLL。LGPL-2.1-or-later。[対応ソースとライセンス](https://github.com/FluidSynth/fluidsynth/tree/v2.4.8) |
+| MCP Python SDK | 1.29.1。MIT。[ソースとライセンス](https://github.com/modelcontextprotocol/python-sdk/tree/v1.29.1) |
+| pywin32 | 311。PSF。[ソースとライセンス](https://github.com/mhammond/pywin32/tree/b311) |
 
 FluidSynthは動的リンクし、VST3バンドル内のDLLを互換版に交換できる。バイナリを再配布する場合は、本プロジェクトの対応ソースと、同梱するランタイム（FluidSynth、GLib、libinstpatch、GNU gettext、SDL、libsndfileおよびそれらに組み込まれた依存物）のライセンス通知・対応ソースを、採用版の配布条件に従って提供する。[FluidSynth 2.4.8の公式配布物](https://github.com/FluidSynth/fluidsynth/releases/tag/v2.4.8)

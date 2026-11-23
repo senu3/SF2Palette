@@ -2,3 +2,5 @@
 /out/
 /.vs/
 /CMakeUserPresets.json
+/mcp-server/.venv/
+__pycache__/
