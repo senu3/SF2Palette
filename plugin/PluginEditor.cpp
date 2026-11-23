@@ -20,7 +20,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     : AudioProcessorEditor(processor), instrument(processor)
 {
     setOpaque(true);
-    for (auto* label : { &filename, &preset, &address, &message, &loadState, &connection })
+    for (auto* label : { &filename, &preset, &address, &message, &loadState, &connection, &strengthLabel })
     {
         label->setColour(juce::Label::textColourId, foreground);
         label->setFont(type(14.0f));
@@ -44,6 +44,26 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(copyIdButton);
     connection.setColour(juce::Label::textColourId, muted);
 
+    performanceToggle.setColour(juce::ToggleButton::textColourId, foreground);
+    strengthLabel.setText("Strength", juce::dontSendNotification);
+    strengthLabel.setColour(juce::Label::textColourId, muted);
+    strength.setTitle("Performance strength");
+    strength.setSliderStyle(juce::Slider::LinearHorizontal);
+    strength.setRange(0.0, 100.0, 1.0);
+    strength.setTextBoxStyle(juce::Slider::TextBoxRight, false, 54, 24);
+    strength.setTextValueSuffix("%");
+    const auto updatePerformance = [this]
+    {
+        instrument.setPerformanceSettings({ performanceToggle.getToggleState(),
+                                            static_cast<int>(strength.getValue()) });
+        syncPerformanceControls();
+    };
+    performanceToggle.onClick = updatePerformance;
+    strength.onValueChange = updatePerformance;
+    addAndMakeVisible(performanceToggle);
+    addAndMakeVisible(strength);
+    syncPerformanceControls();
+
     search.setTitle("Search presets");
     search.setTextToShowWhenEmpty("Search presets...", muted);
     search.setColour(juce::TextEditor::backgroundColourId, panel);
@@ -55,8 +75,8 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(presetList);
 
     setResizable(true, true);
-    setResizeLimits(440, 440, 1100, 880);
-    setSize(570, 530);
+    setResizeLimits(480, 490, 1100, 880);
+    setSize(570, 568);
     refresh();
     startTimerHz(12);
 }
@@ -94,7 +114,10 @@ void SoundFontEditor::resized()
     preset.setBounds(40, 215, width - 80, 24);
     address.setBounds(40, 239, width - 80, 20);
     search.setBounds(24, 282, width - 48, 32);
-    presetList.setBounds(24, 322, width - 48, getHeight() - 407);
+    presetList.setBounds(24, 322, width - 48, getHeight() - 446);
+    performanceToggle.setBounds(24, getHeight() - 116, 180, 27);
+    strengthLabel.setBounds(214, getHeight() - 116, 62, 27);
+    strength.setBounds(278, getHeight() - 116, width - 302, 27);
     message.setBounds(25, getHeight() - 80, width - 50, 32);
     connection.setBounds(25, getHeight() - 38, width - 145, 28);
     copyIdButton.setBounds(width - 110, getHeight() - 36, 86, 26);
@@ -121,6 +144,15 @@ void SoundFontEditor::timerCallback()
     const auto connectionText = "MCP: " + instrument.getConnectionStatus();
     if (connection.getText() != connectionText)
         connection.setText(connectionText, juce::dontSendNotification);
+    syncPerformanceControls();
+}
+
+void SoundFontEditor::syncPerformanceControls()
+{
+    const auto settings = instrument.getPerformanceSettings();
+    performanceToggle.setToggleState(settings.enabled, juce::dontSendNotification);
+    strength.setValue(settings.strength, juce::dontSendNotification);
+    strength.setEnabled(settings.enabled);
 }
 
 void SoundFontEditor::refresh()

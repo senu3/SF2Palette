@@ -48,6 +48,19 @@ MCPクライアントにstdioサーバーを登録する。例中のパスは実
 
 GUIの **MCP: Available** はローカル操作を受け付ける状態、**MCP: Active** は直近5秒以内にリクエストを受けた状態を示す。VST3は同じWindowsユーザーからのローカル接続を受け付ける。名前付きパイプはインスタンスの終了とともに閉じ、IDは起動ごとに変わる。
 
+## 演奏補正を使う
+
+**Performance shaping** をオンにして **Strength** で強さを調節する。初期状態はオフ。補正は再生時に適用され、REAPERのMIDIアイテムは書き換えない。設定はプロジェクトに保存される。
+
+| 音色 | 補正 |
+| --- | --- |
+| ピアノ | 拍やフレーズの先頭を強め、短い間隔の同音連打を弱める |
+| 弦楽器 | 音が重なるか間隔が短いとき、近い音程への移行のアタックを弱める |
+| 管楽器 | 休符後の入りを強め、短い間隔の近い音程への移行を弱める |
+| ギター | 同じ時刻の和音を上下交互にずらす。最大14 ms |
+
+音色名とGMのBank 0 / Programから補正を選ぶ。分類できない音色は元の演奏で鳴る。拍の強調にはDAWからの拍位置とテンポを使う。フレーズは直前の演奏から判断するため先読みは不要。
+
 ## ソースからビルドする
 
 Visual Studioの **C++によるデスクトップ開発** ワークロード（MSVC x64、Windows SDK、CMake）とCMake 3.24以上を使用する。初回構成時に固定版の依存ライブラリをGitHubから取得する。
@@ -60,6 +73,8 @@ cmake --build build --target SoundFontMCP_VST3
 ```
 
 生成先は `build/SoundFontMCP_artefacts/Release/VST3/SoundFont MCP.vst3`。バンドル内のFluidSynth用DLLも配置に必要となる。
+
+演奏補正の単体テストは `cmake --build build --target PerformanceShaperTests` の後に `ctest --test-dir build --output-on-failure` で実行できる。
 
 ## ライセンス
 

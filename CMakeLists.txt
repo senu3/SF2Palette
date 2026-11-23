@@ -41,6 +41,7 @@ juce_add_plugin(SoundFontMCP
 
 target_sources(SoundFontMCP PRIVATE
     plugin/LocalPipe.cpp
+    plugin/PerformanceShaper.cpp
     plugin/PluginEditor.cpp
     plugin/PluginProcessor.cpp
     plugin/SoundFontEngine.cpp
@@ -64,3 +65,10 @@ add_custom_command(TARGET SoundFontMCP_VST3 POST_BUILD
     VERBATIM
 )
 juce_enable_vst3_manifest_step(SoundFontMCP)
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(PerformanceShaperTests tests/PerformanceShaperTests.cpp plugin/PerformanceShaper.cpp)
+    target_include_directories(PerformanceShaperTests PRIVATE plugin)
+    add_test(NAME PerformanceShaperTests COMMAND PerformanceShaperTests)
+endif()

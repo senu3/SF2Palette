@@ -39,6 +39,8 @@ public:
     bool hasAppliedSelection(uint64_t selection) const;
     juce::String getInstanceId() const;
     juce::String getConnectionStatus() const;
+    PerformanceSettings getPerformanceSettings() const;
+    void setPerformanceSettings(PerformanceSettings settings);
 
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
@@ -70,6 +72,7 @@ private:
     // These pointers transfer exclusive ownership. Only the audio thread uses active.
     std::atomic<SoundFontEngine*> pending { nullptr }, retired { nullptr };
     std::atomic<uint64_t> wantedSelection { 0 }, appliedSelection { 0 };
+    std::atomic<int> performanceOptions { 50 };
     SoundFontEngine* active = nullptr;
     std::atomic<bool> resetRequested { false };
     double playbackRate = 44100.0;

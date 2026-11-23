@@ -20,13 +20,16 @@ private:
     void refresh();
     void filterPresets();
     void syncSelectedRow();
+    void syncPerformanceControls();
     const SoundFontPreset* presetAt(int row) const;
 
     SoundFontProcessor& instrument;
     SoundFontProcessor::SoundFontStatus status;
     juce::TextButton browseButton { "Browse..." };
     juce::TextButton copyIdButton { "Copy ID" };
-    juce::Label filename, preset, address, message, loadState, connection;
+    juce::ToggleButton performanceToggle { "Performance shaping" };
+    juce::Slider strength;
+    juce::Label filename, preset, address, message, loadState, connection, strengthLabel;
     juce::TextEditor search;
     std::vector<size_t> filteredRows;
     bool syncingSelection = false;

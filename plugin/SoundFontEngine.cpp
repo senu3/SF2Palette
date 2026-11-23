@@ -3,6 +3,40 @@
 #include <fluidsynth.h>
 #include <Windows.h>
 
+namespace
+{
+InstrumentFamily classifyPreset(const SoundFontPreset& preset)
+{
+    const auto contains = [&](std::initializer_list<const char*> terms)
+    {
+        return std::any_of(terms.begin(), terms.end(),
+                           [&](const char* term) { return preset.name.containsIgnoreCase(term); });
+    };
+    if (contains({ "piano", "pianoforte" }))
+        return InstrumentFamily::piano;
+    if (contains({ "guitar" }))
+        return InstrumentFamily::guitar;
+    if (contains({ "violin", "viola", "cello", "contrabass", "fiddle", "strings" }))
+        return InstrumentFamily::strings;
+    if (contains({ "flute", "sax", "clarinet", "oboe", "bassoon", "trumpet", "trombone", "horn", "tuba", "brass" }))
+        return InstrumentFamily::winds;
+
+    if (preset.bank == 0)
+    {
+        const int program = preset.program;
+        if (program <= 5)
+            return InstrumentFamily::piano;
+        if (program >= 24 && program <= 31)
+            return InstrumentFamily::guitar;
+        if ((program >= 40 && program <= 45) || (program >= 48 && program <= 51))
+            return InstrumentFamily::strings;
+        if (program >= 56 && program <= 79)
+            return InstrumentFamily::winds;
+    }
+    return InstrumentFamily::other;
+}
+}
+
 struct SoundFontEngine::Synth
 {
     // Resolve the bundled DLL so the DAW's DLL search path never needs changing.
@@ -117,8 +151,12 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
         const auto candidateBank = engine->fluid_preset_get_banknum(preset);
         const auto candidateProgram = engine->fluid_preset_get_num(preset);
         if (juce::isPositiveAndBelow(candidateBank, 65536) && juce::isPositiveAndBelow(candidateProgram, 128))
-            entries->push_back({ candidateBank, candidateProgram,
-                                 juce::String::fromUTF8(engine->fluid_preset_get_name(preset)) });
+        {
+            SoundFontPreset entry { candidateBank, candidateProgram,
+                                    juce::String::fromUTF8(engine->fluid_preset_get_name(preset)) };
+            entry.family = classifyPreset(entry);
+            entries->push_back(std::move(entry));
+        }
     }
 
     if (entries->empty())
@@ -135,18 +173,23 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
                                         [&](const auto& preset) { return preset.key() == preferredPreset; });
 
     synth = std::move(engine);
+    presets = entries;
     if (!selectPreset(preferred != entries->end() ? preferred->key() : entries->front().key()))
     {
         error = "Could not activate the selected preset.";
         return false;
     }
 
-    presets = std::move(entries);
     return true;
 }
 
 bool SoundFontEngine::selectPreset(uint32_t key)
 {
+    const auto entry = std::lower_bound(presets->begin(), presets->end(), key,
+                                       [](const auto& preset, uint32_t value) { return preset.key() < value; });
+    if (entry == presets->end() || entry->key() != key)
+        return false;
+
     for (int channel = 0; channel < 16; ++channel)
     {
         if (synth->fluid_synth_program_select(synth->handle, channel, synth->soundFontId,
@@ -154,10 +197,12 @@ bool SoundFontEngine::selectPreset(uint32_t key)
             return false;
     }
     selectedKey = key;
+    performance.setFamily(entry->family);
     return true;
 }
 
-void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi)
+void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi,
+                             PerformanceSettings settings, std::optional<PerformanceBeat> beat)
 {
     if (synth == nullptr)
         return;
@@ -175,18 +220,65 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
         }
     };
 
-    for (const auto event : midi)
+    performance.beginBlock(settings, sampleRate, beat);
+    const auto renderQueued = [&](int before)
     {
+        while (const auto note = performance.takeBefore(before))
+        {
+            renderUpTo(performance.sampleOffset(*note));
+            synth->fluid_synth_noteon(synth->handle, note->channel, note->pitch, note->velocity);
+        }
+    };
+
+    const auto end = midi.end();
+    auto cursor = midi.begin();
+    while (cursor != end)
+    {
+        const auto event = *cursor;
         if (event.samplePosition >= numSamples)
             break;
 
-        renderUpTo(event.samplePosition);
-        handleMidi(event);
+        const auto sample = std::max(0, event.samplePosition);
+        renderQueued(sample);
+        renderUpTo(sample);
+        if (performance.strumsChords())
+            analyseChords(cursor, end, event.samplePosition);
+
+        do
+        {
+            handleMidi(*cursor, sample);
+            ++cursor;
+        }
+        while (cursor != end && (*cursor).samplePosition == event.samplePosition);
     }
+    renderQueued(numSamples);
     renderUpTo(numSamples);
+    performance.endBlock(numSamples);
 }
 
-void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event)
+void SoundFontEngine::analyseChords(juce::MidiBufferIterator cursor, juce::MidiBufferIterator end, int sample)
+{
+    std::array<int, 16> lows, highs;
+    lows.fill(128);
+    highs.fill(-1);
+    for (; cursor != end && (*cursor).samplePosition == sample; ++cursor)
+    {
+        const auto event = *cursor;
+        if (event.numBytes == 3 && (event.data[0] & 0xf0) == 0x90 && (event.data[2] & 0x7f) != 0)
+        {
+            const auto channel = static_cast<size_t>(event.data[0] & 0x0f);
+            const int pitch = event.data[1] & 0x7f;
+            lows[channel] = std::min(lows[channel], pitch);
+            highs[channel] = std::max(highs[channel], pitch);
+        }
+    }
+
+    for (size_t channel = 0; channel < lows.size(); ++channel)
+        if (highs[channel] >= 0)
+            performance.beginChord(static_cast<int>(channel), lows[channel], highs[channel]);
+}
+
+void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sample)
 {
     // Read the buffer in place so even long SysEx messages need no allocation.
     if (event.numBytes != 3)
@@ -200,14 +292,23 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event)
 
     switch (data[0] & 0xf0)
     {
-        case 0x80: synth->fluid_synth_noteoff(handle, channel, first); break;
+        case 0x80:
         case 0x90:
-            if (second == 0)
+            if ((data[0] & 0xf0) == 0x80 || second == 0)
+            {
+                performance.noteOff(sample, channel, first);
                 synth->fluid_synth_noteoff(handle, channel, first);
-            else
-                synth->fluid_synth_noteon(handle, channel, first, second);
+            }
+            else if (const auto note = performance.noteOn(sample, channel, first, second))
+            {
+                synth->fluid_synth_noteon(handle, channel, first, note->velocity);
+            }
             break;
-        case 0xb0: synth->fluid_synth_cc(handle, channel, first, second); break;
+        case 0xb0:
+            if (first == 120 || first == 123)
+                performance.clearChannel(channel);
+            synth->fluid_synth_cc(handle, channel, first, second);
+            break;
         case 0xe0: synth->fluid_synth_pitch_bend(handle, channel, first | (second << 7)); break;
         default: break;
     }
@@ -215,6 +316,7 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event)
 
 void SoundFontEngine::reset()
 {
+    performance.reset();
     if (synth == nullptr)
         return;
 

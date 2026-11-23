@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 
+#include "PerformanceShaper.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 
 struct SoundFontPreset
 {
     int bank, program;
     juce::String name;
+    InstrumentFamily family = InstrumentFamily::other;
 
     uint32_t key() const { return (static_cast<uint32_t>(bank) << 16) | static_cast<uint32_t>(program); }
     juce::String address() const { return "Bank " + juce::String(bank) + " / Program " + juce::String(program); }
@@ -20,7 +22,8 @@ public:
 
     bool load(const juce::File& file, std::optional<uint32_t> preferredPreset, juce::String& error);
     bool selectPreset(uint32_t key);
-    void render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi);
+    void render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi,
+                PerformanceSettings settings, std::optional<PerformanceBeat> beat);
     void reset();
 
     const double sampleRate;
@@ -30,8 +33,10 @@ public:
     SoundFontEngine* nextRetired = nullptr;
 
 private:
-    void handleMidi(const juce::MidiMessageMetadata& event);
+    void handleMidi(const juce::MidiMessageMetadata& event, int sample);
+    void analyseChords(juce::MidiBufferIterator cursor, juce::MidiBufferIterator end, int sample);
 
     struct Synth;
     std::unique_ptr<Synth> synth;
+    PerformanceShaper performance;
 };

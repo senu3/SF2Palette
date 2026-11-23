@@ -19,6 +19,11 @@ uint64_t selectionFor(uint32_t generation, uint32_t key)
 {
     return (static_cast<uint64_t>(generation) << 32) | key;
 }
+
+int packPerformance(PerformanceSettings settings)
+{
+    return (settings.enabled ? 0x100 : 0) | juce::jlimit(0, 100, settings.strength);
+}
 }
 
 SoundFontProcessor::SoundFontProcessor()
@@ -98,7 +103,22 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
         if (resetRequested.exchange(false, std::memory_order_relaxed))
             active->reset();
         if (audio.getNumSamples() > 0)
-            active->render(audio, midi);
+        {
+            const auto settings = getPerformanceSettings();
+            std::optional<PerformanceBeat> beat;
+            if (settings.enabled && settings.strength > 0)
+            {
+                if (auto* transport = getPlayHead())
+                    if (const auto position = transport->getPosition())
+                    {
+                        const auto ppq = position->getPpqPosition();
+                        const auto bpm = position->getBpm();
+                        if (ppq && bpm && std::isfinite(*ppq) && std::isfinite(*bpm) && *bpm > 0.0)
+                            beat = PerformanceBeat { *ppq, *bpm / (60.0 * playbackRate) };
+                    }
+            }
+            active->render(audio, midi, settings, beat);
+        }
     }
     midi.clear();
 }
@@ -157,6 +177,19 @@ juce::String SoundFontProcessor::getConnectionStatus() const
     const auto lastRequest = localPipe->lastRequest.load();
     return lastRequest != 0 && juce::Time::getMillisecondCounter() - lastRequest < 5000
         ? "Active" : "Available";
+}
+
+PerformanceSettings SoundFontProcessor::getPerformanceSettings() const
+{
+    const auto options = performanceOptions.load(std::memory_order_relaxed);
+    return { (options & 0x100) != 0, options & 0xff };
+}
+
+void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings)
+{
+    const auto options = packPerformance(settings);
+    if (performanceOptions.exchange(options, std::memory_order_relaxed) != options)
+        triggerAsyncUpdate();
 }
 
 void SoundFontProcessor::scheduleLoad()
@@ -277,7 +310,10 @@ void SoundFontProcessor::handleAsyncUpdate()
 void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
 {
     juce::XmlElement state("SoundFontMCP");
-    state.setAttribute("version", 2);
+    state.setAttribute("version", 3);
+    const auto performance = getPerformanceSettings();
+    state.setAttribute("performanceEnabled", performance.enabled);
+    state.setAttribute("performanceStrength", performance.strength);
     {
         std::lock_guard lock(controlMutex);
         state.setAttribute("soundFontPath", savedPath);
@@ -297,7 +333,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
         return;
 
     const auto version = state->getIntAttribute("version");
-    if (version != 1 && version != 2)
+    if (version < 1 || version > 3)
         return;
 
     const auto path = state->getStringAttribute("soundFontPath");
@@ -307,8 +343,14 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
     std::optional<uint32_t> preset;
     const auto bank = state->getIntAttribute("bank", -1);
     const auto program = state->getIntAttribute("program", -1);
-    if (version == 2 && juce::isPositiveAndBelow(bank, 65536) && juce::isPositiveAndBelow(program, 128))
+    if (version >= 2 && juce::isPositiveAndBelow(bank, 65536) && juce::isPositiveAndBelow(program, 128))
         preset = SoundFontPreset { bank, program, {} }.key();
+
+    const auto performance = version >= 3
+        ? PerformanceSettings { state->getBoolAttribute("performanceEnabled", false),
+                                state->getIntAttribute("performanceStrength", 50) }
+        : PerformanceSettings {};
+    performanceOptions.store(packPerformance(performance), std::memory_order_relaxed);
 
     // Host state restore may immediately precede offline rendering.
     std::unique_lock lock(controlMutex);

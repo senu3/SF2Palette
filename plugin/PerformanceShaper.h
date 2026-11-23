@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+enum class InstrumentFamily
+{
+    other,
+    piano,
+    strings,
+    winds,
+    guitar
+};
+
+struct PerformanceSettings
+{
+    bool enabled = false;
+    int strength = 50;
+};
+
+struct PerformanceBeat
+{
+    double quarterNotes;
+    double quarterNotesPerSample;
+};
+
+class PerformanceShaper
+{
+public:
+    struct NoteOn
+    {
+        int64_t when;
+        int channel, pitch, velocity;
+    };
+
+    void beginBlock(PerformanceSettings settings, double sampleRate, std::optional<PerformanceBeat> beat);
+    void endBlock(int samples) { position += samples; }
+    void setFamily(InstrumentFamily instrumentFamily);
+    void reset();
+
+    bool strumsChords() const { return amount > 0.0 && family == InstrumentFamily::guitar; }
+    void beginChord(int channel, int low, int high);
+    std::optional<NoteOn> noteOn(int sample, int channel, int pitch, int velocity);
+    void noteOff(int sample, int channel, int pitch);
+    void clearChannel(int channel);
+    std::optional<NoteOn> takeBefore(int sample);
+    int sampleOffset(const NoteOn& note) const;
+
+private:
+    struct Channel
+    {
+        int64_t lastOn = -1, lastOff = -1;
+        int lastPitch = -1;
+        int low = 128, high = -1;
+        bool descending = true;
+        std::array<bool, 128> held {};
+        int heldCount = 0;
+    };
+
+    InstrumentFamily family = InstrumentFamily::other;
+    std::array<Channel, 16> channels {};
+    std::array<NoteOn, 256> delayed {};
+    size_t delayedCount = 0;
+    double rate = 44100.0, amount = 0.0;
+    int64_t position = 0;
+    std::optional<PerformanceBeat> beat;
+};
