@@ -35,6 +35,16 @@ public:
     SoundFontEngine* nextRetired = nullptr;
 
 private:
+    struct Pedal
+    {
+        bool manual = false, down = false;
+        int64_t release = -1;
+    };
+    std::array<Pedal, 16> pedals {};
+    int64_t pedalClock = 0;
+    InstrumentFamily activeFamily = InstrumentFamily::other;
+    int holdSamples = 0;
+    void releasePedal(int channel);
     void handleMidi(const juce::MidiMessageMetadata& event, int sample);
     void analyseChords(juce::MidiBufferIterator cursor, juce::MidiBufferIterator end, int sample);
 

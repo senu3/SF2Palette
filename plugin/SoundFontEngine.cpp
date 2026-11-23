@@ -12,6 +12,9 @@ InstrumentFamily classifyPreset(const SoundFontPreset& preset)
         return std::any_of(terms.begin(), terms.end(),
                            [&](const char* term) { return preset.name.containsIgnoreCase(term); });
     };
+    if (preset.bank == 128 || preset.name.startsWithIgnoreCase("harp")
+        || contains({ "pizz", "tremolo strings", "harpsichord" }))
+        return InstrumentFamily::other;
     if (contains({ "piano", "pianoforte" }))
         return InstrumentFamily::piano;
     if (contains({ "guitar" }))
@@ -28,7 +31,7 @@ InstrumentFamily classifyPreset(const SoundFontPreset& preset)
             return InstrumentFamily::piano;
         if (program >= 24 && program <= 31)
             return InstrumentFamily::guitar;
-        if ((program >= 40 && program <= 45) || (program >= 48 && program <= 51))
+        if ((program >= 40 && program <= 43) || (program >= 48 && program <= 51))
             return InstrumentFamily::strings;
         if (program >= 56 && program <= 79)
             return InstrumentFamily::winds;
@@ -200,9 +203,21 @@ bool SoundFontEngine::selectPreset(uint32_t key)
                                              static_cast<int>(key >> 16), static_cast<int>(key & 0xffff)) != FLUID_OK)
             return false;
     }
+    for (int channel = 0; channel < 16; ++channel)
+        releasePedal(channel);
+    activeFamily = entry->family;
     selectedKey = key;
     performance.setFamily(entry->family);
     return true;
+}
+
+void SoundFontEngine::releasePedal(int channel)
+{
+    auto& pedal = pedals[channel];
+    if (pedal.down)
+        synth->fluid_synth_cc(synth->handle, channel, 64, 0);
+    pedal.down = false;
+    pedal.release = -1;
 }
 
 void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi,
@@ -214,6 +229,10 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     auto* left = audio.getWritePointer(0);
     auto* right = audio.getWritePointer(1);
     const auto numSamples = audio.getNumSamples();
+    holdSamples = activeFamily == InstrumentFamily::piano ? pianoHoldSamples(sampleRate, settings) : 0;
+    if (activeFamily == InstrumentFamily::piano && holdSamples == 0)
+        for (int channel = 0; channel < 16; ++channel)
+            releasePedal(channel);
     int position = 0;
     const auto renderUpTo = [&](int end)
     {
@@ -222,6 +241,27 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
             synth->fluid_synth_write_float(synth->handle, end - position, left, position, 1, right, position, 1);
             position = end;
         }
+    };
+
+    const auto renderPedalsTo = [&](int end)
+    {
+        if (holdSamples > 0)
+        {
+            while (true)
+            {
+                int64_t next = pedalClock + end;
+                for (const auto& pedal : pedals)
+                    if (pedal.release >= 0)
+                        next = std::min(next, pedal.release);
+                if (next == pedalClock + end)
+                    break;
+                renderUpTo(static_cast<int>(next - pedalClock));
+                for (int channel = 0; channel < 16; ++channel)
+                    if (pedals[channel].release == next)
+                        releasePedal(channel);
+            }
+        }
+        renderUpTo(end);
     };
 
     performance.beginBlock(settings, sampleRate, beat);
@@ -244,8 +284,8 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
 
         const auto sample = std::max(0, event.samplePosition);
         renderQueued(sample);
-        renderUpTo(sample);
-        if (performance.strumsChords())
+        renderPedalsTo(sample);
+        if (performance.analysesChords())
             analyseChords(cursor, end, event.samplePosition);
 
         do
@@ -256,7 +296,8 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
         while (cursor != end && (*cursor).samplePosition == event.samplePosition);
     }
     renderQueued(numSamples);
-    renderUpTo(numSamples);
+    renderPedalsTo(numSamples);
+    pedalClock += numSamples;
     performance.endBlock(numSamples);
 }
 
@@ -279,7 +320,18 @@ void SoundFontEngine::analyseChords(juce::MidiBufferIterator cursor, juce::MidiB
 
     for (size_t channel = 0; channel < lows.size(); ++channel)
         if (highs[channel] >= 0)
-            performance.beginChord(static_cast<int>(channel), lows[channel], highs[channel]);
+        {
+            if (holdSamples > 0 && !pedals[channel].manual)
+            {
+                releasePedal(static_cast<int>(channel));
+                if (highs[channel] > lows[channel])
+                {
+                    synth->fluid_synth_cc(synth->handle, static_cast<int>(channel), 64, 127);
+                    pedals[channel].down = true;
+                }
+            }
+            performance.beginChord(static_cast<int>(channel), lows[channel], highs[channel], std::max(0, sample));
+        }
 }
 
 void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sample)
@@ -300,6 +352,8 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sam
         case 0x90:
             if ((data[0] & 0xf0) == 0x80 || second == 0)
             {
+                if (pedals[channel].down)
+                    pedals[channel].release = pedalClock + sample + holdSamples;
                 performance.noteOff(sample, channel, first);
                 synth->fluid_synth_noteoff(handle, channel, first);
             }
@@ -309,6 +363,13 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sam
             }
             break;
         case 0xb0:
+            if (first == 64)
+            {
+                pedals[channel] = {};
+                pedals[channel].manual = true;
+            }
+            if (first == 120 || first == 121 || first == 123)
+                releasePedal(channel);
             if (first == 120 || first == 123)
                 performance.clearChannel(channel);
             synth->fluid_synth_cc(handle, channel, first, second);
@@ -320,6 +381,8 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sam
 
 void SoundFontEngine::reset()
 {
+    pedals = {};
+    pedalClock = 0;
     performance.reset();
     if (synth == nullptr)
         return;

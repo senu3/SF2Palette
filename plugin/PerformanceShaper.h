@@ -21,6 +21,11 @@ struct PerformanceSettings
     int strength = 50;
 };
 
+inline int pianoHoldSamples(double rate, PerformanceSettings settings)
+{
+    return settings.enabled ? static_cast<int>(rate * 0.003 * settings.strength + 0.5) : 0;
+}
+
 struct PerformanceBeat
 {
     double quarterNotes;
@@ -41,8 +46,9 @@ public:
     void setFamily(InstrumentFamily instrumentFamily);
     void reset();
 
+    bool analysesChords() const { return amount > 0.0 && family != InstrumentFamily::other; }
     bool strumsChords() const { return amount > 0.0 && family == InstrumentFamily::guitar; }
-    void beginChord(int channel, int low, int high);
+    void beginChord(int channel, int low, int high, int sample);
     std::optional<NoteOn> noteOn(int sample, int channel, int pitch, int velocity);
     void noteOff(int sample, int channel, int pitch);
     void clearChannel(int channel);
@@ -54,6 +60,7 @@ private:
     {
         int64_t lastOn = -1, lastOff = -1;
         int lastPitch = -1;
+
         int low = 128, high = -1;
         bool descending = true;
         std::array<bool, 128> held {};

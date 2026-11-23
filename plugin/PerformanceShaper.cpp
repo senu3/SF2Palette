@@ -25,13 +25,17 @@ void PerformanceShaper::reset()
     position = 0;
 }
 
-void PerformanceShaper::beginChord(int channel, int low, int high)
+void PerformanceShaper::beginChord(int channel, int low, int high, int sample)
 {
     auto& history = channels[static_cast<size_t>(channel)];
     history.low = low;
     history.high = high;
-    if (high > low)
-        history.descending = !history.descending;
+    if (strumsChords() && high > low)
+    {
+        const bool afterRest = history.heldCount == 0 && history.lastOff >= 0
+            && position + sample - history.lastOff > 0.5 * rate;
+        history.descending = afterRest ? false : !history.descending;
+    }
 }
 
 std::optional<PerformanceShaper::NoteOn> PerformanceShaper::noteOn(int sample, int channel, int pitch, int velocity)
@@ -47,25 +51,18 @@ std::optional<PerformanceShaper::NoteOn> PerformanceShaper::noteOn(int sample, i
     const auto connected = history.heldCount > 0 || rest < 0.045;
     int change = 0;
 
+    const bool chord = history.high > history.low;
     switch (family)
     {
         case InstrumentFamily::piano:
-            if (beat)
-            {
-                const auto atNote = beat->quarterNotes + sample * beat->quarterNotesPerSample;
-                if (std::abs(atNote - std::round(atNote)) < 0.08)
-                    change += 6;
-            }
-            if (gap > 0.5)
-                change += 3;
-            if (gap < 0.15 && interval == 0)
-                change -= 6;
             break;
         case InstrumentFamily::strings:
-            change = connected && interval > 0 && interval <= 7 ? -9 : gap > 0.45 ? 4 : 0;
+            if (chord) break;
+            change = connected && history.lastPitch >= 0 && interval > 0 && interval <= 7 ? -9 : gap > 0.45 ? 4 : 0;
             break;
         case InstrumentFamily::winds:
-            change = history.heldCount == 0 && rest > 0.25 ? 6 : connected && interval <= 5 ? -7 : 0;
+            if (chord) break;
+            change = history.heldCount == 0 && rest > 0.25 ? 6 : connected && history.lastPitch >= 0 && interval <= 5 ? -7 : 0;
             break;
         case InstrumentFamily::guitar:
             change = pitch == history.low && history.high > history.low ? 5 : 0;
@@ -75,7 +72,7 @@ std::optional<PerformanceShaper::NoteOn> PerformanceShaper::noteOn(int sample, i
     }
 
     history.lastOn = when;
-    history.lastPitch = pitch;
+    history.lastPitch = chord ? -1 : pitch;
     auto& held = history.held[static_cast<size_t>(pitch)];
     if (!held)
     {
