@@ -46,6 +46,19 @@ target_sources(SoundFontMCP PRIVATE
     plugin/PluginProcessor.cpp
     plugin/SoundFontEngine.cpp
 )
+# Localised MSVC /showIncludes output can be misdecoded by Ninja. Keep
+# project class layouts consistent across all translation units in that case.
+if(MSVC AND CMAKE_GENERATOR MATCHES "Ninja")
+    file(GLOB plugin_headers CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugin/*.h")
+    get_target_property(plugin_sources SoundFontMCP SOURCES)
+    foreach(source IN LISTS plugin_sources)
+        if(source MATCHES "^plugin/.*[.]cpp$")
+            set_property(SOURCE "${source}" APPEND PROPERTY OBJECT_DEPENDS "${plugin_headers}")
+        endif()
+    endforeach()
+    set_property(SOURCE tests/PerformanceShaperTests.cpp APPEND PROPERTY
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/plugin/PerformanceShaper.h")
+endif()
 target_compile_definitions(SoundFontMCP PRIVATE
     JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 NOMINMAX
 )
