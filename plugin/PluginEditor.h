@@ -17,6 +17,9 @@ private:
     void paintListBoxItem(int row, juce::Graphics& graphics, int width, int height, bool selected) override;
     void selectedRowsChanged(int row) override;
     void browse();
+    void paintPreview(juce::Graphics&, juce::Rectangle<int>);
+    juce::ComboBox previewSource;
+    PerformanceSettings previewSettings;
     void refresh();
     void filterPresets();
     void syncSelectedRow();

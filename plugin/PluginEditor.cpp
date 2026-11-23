@@ -74,9 +74,14 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     presetList.setColour(juce::ListBox::backgroundColourId, panel);
     addAndMakeVisible(presetList);
 
+    previewSource.addItemList({ "Selected preset", "Piano", "Strings", "Winds", "Guitar" }, 1);
+    previewSource.setSelectedId(1);
+    previewSource.setTitle("Preview instrument");
+    previewSource.onChange = [this] { repaint(); };
+    addAndMakeVisible(previewSource);
     setResizable(true, true);
-    setResizeLimits(480, 490, 1100, 880);
-    setSize(570, 568);
+    setResizeLimits(860, 510, 1400, 880);
+    setSize(980, 568);
     refresh();
     startTimerHz(12);
 }
@@ -84,7 +89,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
 void SoundFontEditor::paint(juce::Graphics& graphics)
 {
     graphics.fillAll(background);
-    const auto width = getWidth() - 48;
+    const auto width = getWidth() / 2 - 48;
 
     graphics.setColour(panel);
     graphics.fillRoundedRectangle(24.0f, 118.0f, static_cast<float>(width), 57.0f, 8.0f);
@@ -101,13 +106,142 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
+    paintPreview(graphics, { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, getHeight() - 220 });
     graphics.setColour(panel);
     graphics.drawHorizontalLine(getHeight() - 44, 24.0f, static_cast<float>(getWidth() - 24));
 }
 
+void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
+{
+    g.setColour(panel);
+    g.fillRoundedRectangle(area.toFloat(), 9.0f);
+    auto body = area.reduced(16);
+    auto line = [&](juce::String text, int height, float size, juce::Colour colour)
+    {
+        g.setColour(colour);
+        g.setFont(type(size));
+        g.drawText(text, body.removeFromTop(height), juce::Justification::centredLeft);
+    };
+    line("Performance preview", 28, 18, foreground);
+    body.removeFromTop(12);
+    const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
+    const auto index = previewSource.getSelectedId();
+    constexpr InstrumentFamily families[] = { InstrumentFamily::piano, InstrumentFamily::strings,
+                                               InstrumentFamily::winds, InstrumentFamily::guitar };
+    const auto family = index >= 2 && index <= 5 ? families[index - 2]
+                       : selected ? selected->family : InstrumentFamily::other;
+    if (family == InstrumentFamily::other)
+    {
+        line(selected ? "This preset uses the original MIDI." : "Choose an instrument above to preview shaping.",
+             40, 15, muted);
+        return;
+    }
+    if (family == InstrumentFamily::piano)
+    {
+        line("Piano  /  Pedal comparison", 26, 17, foreground);
+        line("C major to F major   /   Same touch and timing", 22, 13, muted);
+        const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
+        const auto drawLane = [&](const char* name, float firstEnd, float secondEnd)
+        {
+            auto lane = body.removeFromTop(std::min(38, body.getHeight()));
+            g.setColour(foreground);
+            g.drawText(name, lane.removeFromLeft(82), juce::Justification::centredLeft);
+            const auto segment = [&](float start, float end, float y, juce::Colour colour)
+            {
+                g.setColour(colour);
+                const float scale = lane.getWidth() / 1400.0f;
+                g.fillRect(lane.getX() + start * scale, y, (end - start) * scale, 8.0f);
+            };
+            const float top = static_cast<float>(lane.getCentreY() - 9);
+            segment(0, 450, top, muted);
+            segment(450, firstEnd, top, accent);
+            segment(600, 1050, top + 10, muted);
+            segment(1050, secondEnd, top + 10, accent);
+        };
+        drawLane("No pedal", 450, 1050);
+        drawLane("Assist", std::min(600.0f, 450 + hold), 1050 + hold);
+        drawLane("Held pedal", 1400, 1400);
+        line("Gray: keys held     Mint: pedal sustain", 25, 13, foreground);
+        line("Time runs left to right   /   1.4 seconds", 20, 13, muted);
+        return;
+    }
+    const bool guitar = family == InstrumentFamily::guitar;
+    const char* title = guitar ? "Guitar  /  Six-note strum"
+                      : family == InstrumentFamily::strings ? "Strings  /  Connected attacks"
+                      : "Winds  /  Breath and legato";
+    line(title, 26, 17, foreground);
+    line(guitar ? "Onset delay (ms)" : "MIDI velocity", 23, 13, muted);
+
+    PerformanceShaper demo;
+    demo.setFamily(family);
+    constexpr int rate = 48000;
+    demo.beginBlock(previewSettings, rate, PerformanceBeat { 0.0, 2.0 / rate });
+    constexpr int melody[] = { 60, 62, 64, 65, 67, 65, 62, 60 };
+    constexpr int voicing[] = { 40, 47, 52, 56, 59, 64 };
+    const int count = guitar ? 6 : 8;
+    std::array<double, 8> values {};
+    if (guitar)
+    {
+        demo.beginChord(0, voicing[0], voicing[5], 0);
+        for (int pitch : voicing)
+            demo.noteOn(0, 0, pitch, 80);
+        while (auto note = demo.takeBefore(rate))
+        {
+            const auto slot = std::find(std::begin(voicing), std::end(voicing), note->pitch);
+            values[static_cast<size_t>(slot - std::begin(voicing))] = 1000.0 * note->when / rate;
+        }
+    }
+    else
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            const int onset = i * 12000;
+            demo.beginChord(0, melody[i], melody[i], onset);
+            values[i] = demo.noteOn(onset, 0, melody[i], 80)->velocity;
+            demo.noteOff(onset + 11800, 0, melody[i]);
+        }
+    }
+
+    auto legend = body.removeFromBottom(25);
+    auto labels = body.removeFromBottom(22);
+    auto plot = body.withTrimmedLeft(26).reduced(0, 8);
+    const int maximum = guitar ? 14 : 120;
+    const auto y = [&](double value) { return plot.getBottom() - static_cast<float>(plot.getHeight() * value / maximum); };
+    g.setFont(type(12));
+    for (int tick = 0; tick <= maximum; tick += guitar ? 7 : 40)
+    {
+        g.setColour(muted.withAlpha(0.25f));
+        g.drawHorizontalLine(juce::roundToInt(y(tick)), (float)plot.getX(), (float)plot.getRight());
+        g.setColour(muted);
+        g.drawText(juce::String(tick), body.getX(), juce::roundToInt(y(tick)) - 8, 22, 16, juce::Justification::centredRight);
+    }
+    const float step = (float)plot.getWidth() / count;
+    for (int i = 0; i < count; ++i)
+    {
+        const float x = plot.getX() + (i + 0.5f) * step;
+        const auto bar = [&](float left, double value, juce::Colour colour)
+        {
+            g.setColour(colour);
+            const float h = std::max(2.0f, plot.getBottom() - y(value));
+            g.fillRect(left, plot.getBottom() - h, step * 0.30f, h);
+        };
+        bar(x - step * 0.32f, guitar ? 0 : 80, muted);
+        bar(x + step * 0.02f, values[i], accent);
+        g.setColour(foreground);
+        g.drawText(juce::MidiMessage::getMidiNoteName(guitar ? voicing[i] : melody[i], true, true, 4),
+                   juce::roundToInt(x) - 20, labels.getY(), 40, 20, juce::Justification::centred);
+    }
+    g.setColour(muted);
+    g.drawText("Original MIDI", legend.removeFromLeft(95), juce::Justification::centredLeft);
+    g.setColour(accent);
+    g.drawText(previewSettings.enabled ? "Shaped  /  " + juce::String(previewSettings.strength) + "%"
+                                       : "Shaped  /  Off", legend, juce::Justification::centredLeft);
+}
+
 void SoundFontEditor::resized()
 {
-    const auto width = getWidth();
+    const auto width = getWidth() / 2;
+    previewSource.setBounds(getWidth() - 197, 105, 154, 27);
     loadState.setBounds(width - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
@@ -117,7 +251,7 @@ void SoundFontEditor::resized()
     presetList.setBounds(24, 322, width - 48, getHeight() - 446);
     performanceToggle.setBounds(24, getHeight() - 116, 180, 27);
     strengthLabel.setBounds(214, getHeight() - 116, 62, 27);
-    strength.setBounds(278, getHeight() - 116, width - 302, 27);
+    strength.setBounds(278, getHeight() - 116, getWidth() - 302, 27);
     message.setBounds(25, getHeight() - 80, width - 50, 32);
     connection.setBounds(25, getHeight() - 38, width - 145, 28);
     copyIdButton.setBounds(width - 110, getHeight() - 36, 86, 26);
@@ -150,6 +284,11 @@ void SoundFontEditor::timerCallback()
 void SoundFontEditor::syncPerformanceControls()
 {
     const auto settings = instrument.getPerformanceSettings();
+    if (settings.enabled != previewSettings.enabled || settings.strength != previewSettings.strength)
+    {
+        previewSettings = settings;
+        repaint();
+    }
     performanceToggle.setToggleState(settings.enabled, juce::dontSendNotification);
     strength.setValue(settings.strength, juce::dontSendNotification);
     strength.setEnabled(settings.enabled);
