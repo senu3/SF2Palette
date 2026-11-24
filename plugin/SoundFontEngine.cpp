@@ -5,7 +5,7 @@
 
 namespace
 {
-InstrumentFamily classifyPreset(const SoundFontPreset& preset)
+InstrumentFamily classifyPreset(const SoundFontPreset& preset, bool useGmFallback)
 {
     const auto contains = [&](std::initializer_list<const char*> terms)
     {
@@ -24,7 +24,7 @@ InstrumentFamily classifyPreset(const SoundFontPreset& preset)
     if (contains({ "flute", "sax", "clarinet", "oboe", "bassoon", "trumpet", "trombone", "horn", "tuba", "brass" }))
         return InstrumentFamily::winds;
 
-    if (preset.bank == 0)
+    if (useGmFallback && preset.bank == 0)
     {
         const int program = preset.program;
         if (program <= 5)
@@ -157,7 +157,6 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
         {
             SoundFontPreset entry { candidateBank, candidateProgram,
                                     juce::String::fromUTF8(engine->fluid_preset_get_name(preset)) };
-            entry.family = classifyPreset(entry);
             entries->push_back(std::move(entry));
         }
     }
@@ -172,6 +171,9 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
                      [](const auto& a, const auto& b) { return a.key() < b.key(); });
     entries->erase(std::unique(entries->begin(), entries->end(),
                                [](const auto& a, const auto& b) { return a.key() == b.key(); }), entries->end());
+    for (auto& entry : *entries)
+        entry.family = classifyPreset(entry, entries->size() > 1);
+
     synth = std::move(engine);
     presets = entries;
     const auto* preferred = preferredPreset ? findPreset(*entries, *preferredPreset) : nullptr;
