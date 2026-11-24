@@ -21,6 +21,8 @@ private:
     juce::ComboBox previewSource;
     PerformanceSettings previewSettings;
     void refresh();
+    void rebuildGroups();
+    void rebuildPrograms();
     void filterPresets();
     void syncSelectedRow();
     void syncPerformanceControls();
@@ -33,6 +35,7 @@ private:
     juce::ToggleButton performanceToggle { "Performance shaping" };
     juce::Slider strength;
     juce::Label filename, preset, address, message, loadState, connection, strengthLabel;
+    juce::ComboBox groupFilter, programFilter;
     juce::TextEditor search;
     std::vector<size_t> filteredRows;
     bool syncingSelection = false;

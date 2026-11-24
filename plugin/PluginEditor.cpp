@@ -10,6 +10,20 @@ const juce::Colour muted { 0xffaeb9c9 };
 const juce::Colour accent { 0xff96e6ce };
 const juce::Colour errorColour { 0xffffb7ad };
 
+constexpr const char* groupNames[] = { "Piano", "Chromatic percussion", "Organ", "Guitar",
+    "Bass", "Strings", "Ensemble", "Brass", "Reed", "Pipe", "Synth lead", "Synth pad",
+    "Synth effects", "Ethnic", "Percussive", "Sound effects", "Drum kits" };
+
+int presetGroup(const SoundFontPreset& entry)
+{
+    return entry.bank == 128 ? 16 : entry.program / 8;
+}
+
+juce::String programNumber(int zeroBased)
+{
+    return juce::String(zeroBased + 1).paddedLeft('0', 3);
+}
+
 juce::Font type(float size, int style = juce::Font::plain)
 {
     return juce::Font(juce::FontOptions("Segoe UI", size, style));
@@ -64,6 +78,12 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(strength);
     syncPerformanceControls();
 
+    groupFilter.setTitle("GM program group");
+    programFilter.setTitle("Program");
+    groupFilter.onChange = [this] { rebuildPrograms(); filterPresets(); };
+    programFilter.onChange = [this] { filterPresets(); };
+    addChildComponent(groupFilter);
+    addChildComponent(programFilter);
     search.setTitle("Search presets");
     search.setTextToShowWhenEmpty("Search presets...", muted);
     search.setColour(juce::TextEditor::backgroundColourId, panel);
@@ -247,8 +267,18 @@ void SoundFontEditor::resized()
     browseButton.setBounds(width - 126, 131, 88, 31);
     preset.setBounds(40, 215, width - 80, 24);
     address.setBounds(40, 239, width - 80, 20);
-    search.setBounds(24, 282, width - 48, 32);
-    presetList.setBounds(24, 322, width - 48, getHeight() - 446);
+    int y = 282;
+    if (groupFilter.isVisible() || programFilter.isVisible())
+    {
+        const int available = width - 48;
+        const int groupWidth = programFilter.isVisible() ? available / 2 : available;
+        groupFilter.setBounds(24, y, groupWidth, 26);
+        const int offset = groupFilter.isVisible() ? groupWidth + 5 : 0;
+        programFilter.setBounds(24 + offset, y, available - offset, 26);
+        y += 32;
+    }
+    search.setBounds(24, y, width - 48, 32);
+    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - 164);
     performanceToggle.setBounds(24, getHeight() - 116, 180, 27);
     strengthLabel.setBounds(214, getHeight() - 116, 62, 27);
     strength.setBounds(278, getHeight() - 116, getWidth() - 302, 27);
@@ -304,7 +334,11 @@ void SoundFontEditor::refresh()
     address.setText(selected ? selected->address() : juce::String(), juce::dontSendNotification);
     presetList.setEnabled(!status.loading && status.presets != nullptr);
     if (status.presets != oldPresets)
+    {
+        search.clear();
+        rebuildGroups();
         filterPresets();
+    }
     else
         syncSelectedRow();
     message.setText(status.error, juce::dontSendNotification);
@@ -317,6 +351,52 @@ void SoundFontEditor::refresh()
     repaint();
 }
 
+void SoundFontEditor::rebuildGroups()
+{
+    groupFilter.clear(juce::dontSendNotification);
+    groupFilter.addItem("All groups", 1);
+    std::array<bool, 17> present {};
+    if (status.presets)
+        for (const auto& entry : *status.presets)
+            present[presetGroup(entry)] = true;
+    for (int i = 0; i < 17; ++i)
+        if (present[i])
+        {
+            juce::String range;
+            if (i < 16)
+                range = programNumber(i * 8) + "-" + programNumber(i * 8 + 7) + "  ";
+            groupFilter.addItem(range + groupNames[i], i + 2);
+        }
+    groupFilter.setSelectedId(1, juce::dontSendNotification);
+    groupFilter.setVisible(groupFilter.getNumItems() > 2);
+    rebuildPrograms();
+}
+
+void SoundFontEditor::rebuildPrograms()
+{
+    programFilter.clear(juce::dontSendNotification);
+    programFilter.addItem("All programs", 1);
+    const int group = groupFilter.getSelectedId() - 2;
+    std::array<const SoundFontPreset*, 128> representatives {};
+    int count = 0;
+    if (status.presets)
+        for (const auto& entry : *status.presets)
+            if (group < 0 || presetGroup(entry) == group)
+            {
+                ++count;
+                // Entries are sorted by bank, so prefer the lowest available bank.
+                if (!representatives[entry.program])
+                    representatives[entry.program] = &entry;
+            }
+    for (const auto* entry : representatives)
+        if (entry)
+            programFilter.addItem(programNumber(entry->program) + "  " + entry->name, entry->program + 2);
+    programFilter.setSelectedId(1, juce::dontSendNotification);
+    programFilter.setVisible(programFilter.getNumItems() > 2
+        && (group >= 0 || count > programFilter.getNumItems() - 1));
+    resized();
+}
+
 void SoundFontEditor::filterPresets()
 {
     const juce::ScopedValueSetter<bool> syncing(syncingSelection, true);
@@ -327,6 +407,9 @@ void SoundFontEditor::filterPresets()
         for (size_t i = 0; i < status.presets->size(); ++i)
         {
             const auto& entry = (*status.presets)[i];
+            if ((groupFilter.getSelectedId() > 1 && presetGroup(entry) != groupFilter.getSelectedId() - 2)
+                || (programFilter.getSelectedId() > 1 && entry.program != programFilter.getSelectedId() - 2))
+                continue;
             if (query.isEmpty() || entry.name.containsIgnoreCase(query) || entry.address().containsIgnoreCase(query))
                 filteredRows.push_back(i);
         }
