@@ -70,7 +70,7 @@ struct SoundFontEngine::Synth
         X(fluid_preset_get_banknum) X(fluid_preset_get_num) X(fluid_preset_get_name) \
         X(fluid_synth_program_select) X(fluid_synth_write_float) \
         X(fluid_synth_noteoff) X(fluid_synth_noteon) X(fluid_synth_cc) \
-        X(fluid_synth_pitch_bend) X(fluid_synth_all_sounds_off)
+        X(fluid_synth_set_gen) X(fluid_synth_pitch_bend) X(fluid_synth_all_sounds_off)
 
     #define DECLARE_FLUID_FUNCTION(name) decltype(&::name) name = nullptr;
     FLUID_ENGINE_FUNCTIONS(DECLARE_FLUID_FUNCTION)
@@ -228,6 +228,16 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     if (synth == nullptr)
         return;
 
+    if (settings.brightness != lastBrightness || settings.release != lastRelease)
+    {
+        for (int ch = 0; ch < 16; ++ch)
+        {
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_FILTERFC, settings.brightness * 36.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVRELEASE, settings.release * 24.0f);
+        }
+        lastBrightness = settings.brightness;
+        lastRelease = settings.release;
+    }
     auto* left = audio.getWritePointer(0);
     auto* right = audio.getWritePointer(1);
     const auto numSamples = audio.getNumSamples();
@@ -299,6 +309,11 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     }
     renderQueued(numSamples);
     renderPedalsTo(numSamples);
+    const float gain = juce::Decibels::decibelsToGain(static_cast<float>(settings.volumeDb));
+    if (outputGain != gain || gain != 1.0f)
+        for (int ch = 0; ch < 2; ++ch)
+            audio.applyGainRamp(ch, 0, numSamples, outputGain, gain);
+    outputGain = gain;
     pedalClock += numSamples;
     performance.endBlock(numSamples);
 }
@@ -365,6 +380,8 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sam
             }
             break;
         case 0xb0:
+            if (first == 121)
+                lastBrightness = lastRelease = -101;
             if (first == 64)
             {
                 pedals[channel] = {};
@@ -383,6 +400,7 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sam
 
 void SoundFontEngine::reset()
 {
+    lastBrightness = lastRelease = -101;
     pedals = {};
     pedalClock = 0;
     performance.reset();

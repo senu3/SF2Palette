@@ -17,13 +17,13 @@ enum class InstrumentFamily
 
 struct PerformanceSettings
 {
-    bool enabled = false;
-    int strength = 50;
+    int strength = 0;
+    int brightness = 0, release = 0, volumeDb = 0;
 };
 
 inline int pianoHoldSamples(double rate, PerformanceSettings settings)
 {
-    return settings.enabled ? static_cast<int>(rate * 0.003 * settings.strength + 0.5) : 0;
+    return static_cast<int>(rate * 0.003 * settings.strength + 0.5);
 }
 
 struct PerformanceBeat

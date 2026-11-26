@@ -22,7 +22,10 @@ uint64_t selectionFor(uint32_t generation, uint32_t key)
 
 int packPerformance(PerformanceSettings settings)
 {
-    return (settings.enabled ? 0x100 : 0) | juce::jlimit(0, 100, settings.strength);
+    return juce::jlimit(0, 100, settings.strength)
+        | ((juce::jlimit(-100, 100, settings.brightness) + 100) << 8)
+        | ((juce::jlimit(-100, 100, settings.release) + 100) << 16)
+        | ((juce::jlimit(-24, 12, settings.volumeDb) + 24) << 24);
 }
 }
 
@@ -105,19 +108,7 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
         if (audio.getNumSamples() > 0)
         {
             const auto settings = getPerformanceSettings();
-            std::optional<PerformanceBeat> beat;
-            if (settings.enabled && settings.strength > 0)
-            {
-                if (auto* transport = getPlayHead())
-                    if (const auto position = transport->getPosition())
-                    {
-                        const auto ppq = position->getPpqPosition();
-                        const auto bpm = position->getBpm();
-                        if (ppq && bpm && std::isfinite(*ppq) && std::isfinite(*bpm) && *bpm > 0.0)
-                            beat = PerformanceBeat { *ppq, *bpm / (60.0 * playbackRate) };
-                    }
-            }
-            active->render(audio, midi, settings, beat);
+            active->render(audio, midi, settings, std::nullopt);
         }
     }
     midi.clear();
@@ -181,7 +172,7 @@ juce::String SoundFontProcessor::getConnectionStatus() const
 PerformanceSettings SoundFontProcessor::getPerformanceSettings() const
 {
     const auto options = performanceOptions.load(std::memory_order_relaxed);
-    return { (options & 0x100) != 0, options & 0xff };
+    return { options & 255, ((options >> 8) & 255) - 100, ((options >> 16) & 255) - 100, (options >> 24) - 24 };
 }
 
 void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings)
@@ -309,9 +300,11 @@ void SoundFontProcessor::handleAsyncUpdate()
 void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
 {
     juce::XmlElement state("SoundFontMCP");
-    state.setAttribute("version", 3);
+    state.setAttribute("version", 4);
     const auto performance = getPerformanceSettings();
-    state.setAttribute("performanceEnabled", performance.enabled);
+    state.setAttribute("brightness", performance.brightness);
+    state.setAttribute("release", performance.release);
+    state.setAttribute("volumeDb", performance.volumeDb);
     state.setAttribute("performanceStrength", performance.strength);
     {
         std::lock_guard lock(controlMutex);
@@ -332,7 +325,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
         return;
 
     const auto version = state->getIntAttribute("version");
-    if (version < 1 || version > 3)
+    if (version < 1 || version > 4)
         return;
 
     const auto path = state->getStringAttribute("soundFontPath");
@@ -345,10 +338,8 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
     if (version >= 2 && juce::isPositiveAndBelow(bank, 65536) && juce::isPositiveAndBelow(program, 128))
         preset = SoundFontPreset { bank, program, {} }.key();
 
-    const auto performance = version >= 3
-        ? PerformanceSettings { state->getBoolAttribute("performanceEnabled", false),
-                                state->getIntAttribute("performanceStrength", 50) }
-        : PerformanceSettings {};
+    const PerformanceSettings performance { version == 4 ? state->getIntAttribute("performanceStrength") : 0,
+        state->getIntAttribute("brightness"), state->getIntAttribute("release"), state->getIntAttribute("volumeDb") };
     performanceOptions.store(packPerformance(performance), std::memory_order_relaxed);
 
     // Host state restore may immediately precede offline rendering.

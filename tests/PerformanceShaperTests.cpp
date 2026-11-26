@@ -23,15 +23,15 @@ int main()
     constexpr PerformanceBeat beat { 0.0, 2.0 / rate };
 
     shaper.setFamily(InstrumentFamily::piano);
-    shaper.beginBlock({ false, 100 }, rate, beat);
+    shaper.beginBlock({ 0 }, rate, beat);
     check(shaper.noteOn(0, 0, 60, 100)->velocity == 100, "Disabled shaping changed a note");
-    shaper.beginBlock({ true, 0 }, rate, beat);
+    shaper.beginBlock({ 0 }, rate, beat);
     check(shaper.noteOn(0, 0, 60, 100)->velocity == 100, "Zero strength changed a note");
-    shaper.beginBlock({ true, 100 }, rate, beat);
+    shaper.beginBlock({ 100 }, rate, beat);
     check(shaper.noteOn(0, 0, 60, 100)->velocity == 100, "Piano accent changed input");
     check(shaper.noteOn(6000, 0, 60, 100)->velocity == 100, "Piano repeat changed input");
 
-    shaper.beginBlock({ true, 100 }, rate, std::nullopt);
+    shaper.beginBlock({ 100 }, rate, std::nullopt);
     check(shaper.noteOn(12000, 0, 62, 80)->velocity == 80, "Piano contour changed input");
     check(shaper.noteOn(18000, 0, 60, 80)->velocity == 80, "Falling melody did not relax");
     for (const auto family : { InstrumentFamily::piano, InstrumentFamily::strings, InstrumentFamily::winds })

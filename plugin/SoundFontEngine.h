@@ -43,6 +43,8 @@ private:
     std::array<Pedal, 16> pedals {};
     int64_t pedalClock = 0;
     InstrumentFamily activeFamily = InstrumentFamily::other;
+    int lastBrightness = 0, lastRelease = 0;
+    float outputGain = 1.0f;
     int holdSamples = 0;
     void releasePedal(int channel);
     void handleMidi(const juce::MidiMessageMetadata& event, int sample);

@@ -32,9 +32,9 @@ private:
     SoundFontProcessor::SoundFontStatus status;
     juce::TextButton browseButton { "Browse..." };
     juce::TextButton copyIdButton { "Copy ID" };
-    juce::ToggleButton performanceToggle { "Performance shaping" };
-    juce::Slider strength;
-    juce::Label filename, preset, address, message, loadState, connection, strengthLabel;
+    std::array<juce::Slider, 4> knobs;
+    std::array<juce::Label, 4> knobLabels;
+    juce::Label filename, preset, address, message, loadState, connection;
     juce::ComboBox groupFilter, programFilter;
     juce::TextEditor search;
     std::vector<size_t> filteredRows;

@@ -34,7 +34,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     : AudioProcessorEditor(processor), instrument(processor)
 {
     setOpaque(true);
-    for (auto* label : { &filename, &preset, &address, &message, &loadState, &connection, &strengthLabel })
+    for (auto* label : { &filename, &preset, &address, &message, &loadState, &connection })
     {
         label->setColour(juce::Label::textColourId, foreground);
         label->setFont(type(14.0f));
@@ -58,24 +58,29 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(copyIdButton);
     connection.setColour(juce::Label::textColourId, muted);
 
-    performanceToggle.setColour(juce::ToggleButton::textColourId, foreground);
-    strengthLabel.setText("Strength", juce::dontSendNotification);
-    strengthLabel.setColour(juce::Label::textColourId, muted);
-    strength.setTitle("Performance strength");
-    strength.setSliderStyle(juce::Slider::LinearHorizontal);
-    strength.setRange(0.0, 100.0, 1.0);
-    strength.setTextBoxStyle(juce::Slider::TextBoxRight, false, 54, 24);
-    strength.setTextValueSuffix("%");
-    const auto updatePerformance = [this]
+    const char* names[] = { "Strength", "Brightness", "Release", "Volume" };
+    for (size_t i = 0; i < knobs.size(); ++i)
     {
-        instrument.setPerformanceSettings({ performanceToggle.getToggleState(),
-                                            static_cast<int>(strength.getValue()) });
-        syncPerformanceControls();
-    };
-    performanceToggle.onClick = updatePerformance;
-    strength.onValueChange = updatePerformance;
-    addAndMakeVisible(performanceToggle);
-    addAndMakeVisible(strength);
+        auto& knob = knobs[i];
+        knob.setTitle(names[i]);
+        knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        knob.setRange(i == 0 ? 0 : i == 3 ? -24 : -100, i == 3 ? 12 : 100, 1);
+        knob.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 72, 21);
+        knob.setTextValueSuffix(i == 3 ? " dB" : "%");
+        knob.setDoubleClickReturnValue(true, 0);
+        knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
+        knob.onValueChange = [this]
+        {
+            instrument.setPerformanceSettings({ (int)knobs[0].getValue(), (int)knobs[1].getValue(),
+                                                (int)knobs[2].getValue(), (int)knobs[3].getValue() });
+            syncPerformanceControls();
+        };
+        auto& label = knobLabels[i];
+        label.setText(names[i], juce::dontSendNotification);
+        label.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(knob);
+        addAndMakeVisible(label);
+    }
     syncPerformanceControls();
 
     groupFilter.setTitle("GM program group");
@@ -126,7 +131,7 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
-    paintPreview(graphics, { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, getHeight() - 220 });
+    paintPreview(graphics, { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, 195 });
     graphics.setColour(panel);
     graphics.drawHorizontalLine(getHeight() - 44, 24.0f, static_cast<float>(getWidth() - 24));
 }
@@ -135,7 +140,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
 {
     g.setColour(panel);
     g.fillRoundedRectangle(area.toFloat(), 9.0f);
-    auto body = area.reduced(16);
+    auto body = area.reduced(14, 6);
     auto line = [&](juce::String text, int height, float size, juce::Colour colour)
     {
         g.setColour(colour);
@@ -143,7 +148,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         g.drawText(text, body.removeFromTop(height), juce::Justification::centredLeft);
     };
     line("Performance preview", 28, 18, foreground);
-    body.removeFromTop(12);
+    body.removeFromTop(2);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     const auto index = previewSource.getSelectedId();
     constexpr InstrumentFamily families[] = { InstrumentFamily::piano, InstrumentFamily::strings,
@@ -163,7 +168,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
         const auto drawLane = [&](const char* name, float firstEnd, float secondEnd)
         {
-            auto lane = body.removeFromTop(std::min(38, body.getHeight()));
+            auto lane = body.removeFromTop(std::min(23, body.getHeight()));
             g.setColour(foreground);
             g.drawText(name, lane.removeFromLeft(82), juce::Justification::centredLeft);
             const auto segment = [&](float start, float end, float y, juce::Colour colour)
@@ -182,7 +187,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         drawLane("Assist", std::min(600.0f, 450 + hold), 1050 + hold);
         drawLane("Held pedal", 1400, 1400);
         line("Gray: keys held     Mint: pedal sustain", 25, 13, foreground);
-        line("Time runs left to right   /   1.4 seconds", 20, 13, muted);
+
         return;
     }
     const bool guitar = family == InstrumentFamily::guitar;
@@ -254,7 +259,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     g.setColour(muted);
     g.drawText("Original MIDI", legend.removeFromLeft(95), juce::Justification::centredLeft);
     g.setColour(accent);
-    g.drawText(previewSettings.enabled ? "Shaped  /  " + juce::String(previewSettings.strength) + "%"
+    g.drawText(previewSettings.strength > 0 ? "Shaped  /  " + juce::String(previewSettings.strength) + "%"
                                        : "Shaped  /  Off", legend, juce::Justification::centredLeft);
 }
 
@@ -278,10 +283,13 @@ void SoundFontEditor::resized()
         y += 32;
     }
     search.setBounds(24, y, width - 48, 32);
-    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - 164);
-    performanceToggle.setBounds(24, getHeight() - 116, 180, 27);
-    strengthLabel.setBounds(214, getHeight() - 116, 62, 27);
-    strength.setBounds(278, getHeight() - 116, getWidth() - 302, 27);
+    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - 123);
+    const int cell = (getWidth() - width - 24) / 4;
+    for (int i = 0; i < 4; ++i)
+    {
+        knobLabels[i].setBounds(width + i * cell, 306, cell, 22);
+        knobs[i].setBounds(width + i * cell, 330, cell, 84);
+    }
     message.setBounds(25, getHeight() - 80, width - 50, 32);
     connection.setBounds(25, getHeight() - 38, width - 145, 28);
     copyIdButton.setBounds(width - 110, getHeight() - 36, 86, 26);
@@ -314,14 +322,12 @@ void SoundFontEditor::timerCallback()
 void SoundFontEditor::syncPerformanceControls()
 {
     const auto settings = instrument.getPerformanceSettings();
-    if (settings.enabled != previewSettings.enabled || settings.strength != previewSettings.strength)
-    {
-        previewSettings = settings;
+    if (settings.strength != previewSettings.strength)
         repaint();
-    }
-    performanceToggle.setToggleState(settings.enabled, juce::dontSendNotification);
-    strength.setValue(settings.strength, juce::dontSendNotification);
-    strength.setEnabled(settings.enabled);
+    previewSettings = settings;
+    const int values[] = { settings.strength, settings.brightness, settings.release, settings.volumeDb };
+    for (size_t i = 0; i < knobs.size(); ++i)
+        knobs[i].setValue(values[i], juce::dontSendNotification);
 }
 
 void SoundFontEditor::refresh()

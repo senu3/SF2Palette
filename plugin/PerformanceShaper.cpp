@@ -7,7 +7,7 @@
 void PerformanceShaper::beginBlock(PerformanceSettings settings, double sampleRate,
                                    std::optional<PerformanceBeat> transportBeat)
 {
-    amount = settings.enabled ? std::clamp(settings.strength, 0, 100) / 100.0 : 0.0;
+    amount = std::clamp(settings.strength, 0, 100) / 100.0;
     rate = sampleRate;
     beat = transportBeat;
 }
