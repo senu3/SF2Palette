@@ -200,50 +200,69 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
 
         return;
     }
-    const bool guitar = family == InstrumentFamily::guitar;
-    const char* title = guitar ? "Guitar  /  Six-note strum"
-                      : family == InstrumentFamily::strings ? "Strings  /  Connected attacks"
-                      : "Winds  /  Breath and legato";
-    line(title, 26, 17, foreground);
-    line(guitar ? "Onset delay (ms)" : "MIDI velocity", 23, 13, muted);
-
     PerformanceShaper demo;
     demo.setFamily(family);
-    constexpr int rate = 48000;
-    demo.beginBlock(previewSettings, rate, PerformanceBeat { 0.0, 2.0 / rate });
-    constexpr int melody[] = { 60, 62, 64, 65, 67, 65, 62, 60 };
-    constexpr int voicing[] = { 40, 47, 52, 56, 59, 64 };
-    const int count = guitar ? 6 : 8;
-    std::array<double, 8> values {};
-    if (guitar)
+    if (family == InstrumentFamily::strings || family == InstrumentFamily::winds)
     {
-        demo.beginChord(0, voicing[0], voicing[5], 0);
-        for (int pitch : voicing)
-            demo.noteOn(0, 0, pitch, 80);
-        while (auto note = demo.takeBefore(rate))
+        const bool strings = family == InstrumentFamily::strings;
+        line(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato", 22, 16, foreground);
+        line("Velocity change from 80   /   Note lengths below", 19, 13, muted);
+        struct Event { int pitch, start, end; const char* label; };
+        const std::array<Event, 5> notes = strings
+            ? std::array<Event, 5>{{{60,0,140,"Start"}, {62,240,410,"Detached"}, {60,540,810,"Detached"},
+                                    {62,780,1040,"Legato"}, {74,1020,1200,"Leap"}}}
+            : std::array<Event, 5>{{{60,0,230,"Start"}, {62,220,450,"Legato"}, {64,440,670,"Legato"},
+                                    {72,660,810,"Leap"}, {67,1190,1330,"Rest"}}};
+        // Use milliseconds as sample offsets for this isolated 1 kHz simulation.
+        demo.beginBlock(previewSettings, 1000, std::nullopt);
+        auto plot = body.reduced(4, 0);
+        const float scale = (plot.getWidth() - 38.0f) / notes.back().end;
+        const auto x = [&](int time) { return plot.getX() + 19 + time * scale; };
+        const float zero = plot.getY() + 34.0f;
+        g.setColour(muted);
+        g.drawHorizontalLine((int)zero, x(0)-9, x(notes.back().end));
+        for (size_t i = 0; i < notes.size(); ++i)
         {
-            const auto slot = std::find(std::begin(voicing), std::end(voicing), note->pitch);
-            values[static_cast<size_t>(slot - std::begin(voicing))] = 1000.0 * note->when / rate;
+            const auto& n = notes[i];
+            if (i && notes[i-1].end <= n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
+            demo.beginChord(0, n.pitch, n.pitch, n.start);
+            const int delta = demo.noteOn(n.start, 0, n.pitch, 80)->velocity - 80;
+            if (i && notes[i-1].end > n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
+            const float centre = x(n.start);
+            const float tip = zero - delta * 2.1f;
+            g.setColour(delta == 0 ? muted : accent);
+            g.fillRect(centre-5, std::min(tip, zero), 10.0f, std::max(2.0f, std::abs(tip-zero)));
+            g.drawText((delta > 0 ? "+" : "") + juce::String(delta), (int)centre-20,
+                       (int)(delta > 0 ? tip-16 : tip+2), 40, 15, juce::Justification::centred);
+            g.setColour(muted);
+            g.fillRect(centre, zero+48+static_cast<float>(i%2)*5, x(n.end)-centre, 4.0f);
+            g.drawText(n.label, (int)centre-27, (int)zero+60, 54, 18, juce::Justification::centred);
         }
+        return;
     }
-    else
+    line("Guitar  /  Six-note strum", 26, 17, foreground);
+    line("Onset delay (ms)", 23, 13, muted);
+    constexpr int rate = 48000;
+    demo.beginBlock(previewSettings, rate, std::nullopt);
+    constexpr int voicing[] = { 40, 47, 52, 56, 59, 64 };
+    constexpr int count = 6;
+    std::array<double, count> values {};
+    demo.beginChord(0, voicing[0], voicing[5], 0);
+    for (int pitch : voicing)
+        demo.noteOn(0, 0, pitch, 80);
+    while (auto note = demo.takeBefore(rate))
     {
-        for (int i = 0; i < count; ++i)
-        {
-            const int onset = i * 12000;
-            demo.beginChord(0, melody[i], melody[i], onset);
-            values[i] = demo.noteOn(onset, 0, melody[i], 80)->velocity;
-            demo.noteOff(onset + 11800, 0, melody[i]);
-        }
+        const auto slot = std::find(std::begin(voicing), std::end(voicing), note->pitch);
+        values[static_cast<size_t>(slot - std::begin(voicing))] = 1000.0 * note->when / rate;
     }
 
     auto legend = body.removeFromBottom(25);
     auto labels = body.removeFromBottom(22);
     auto plot = body.withTrimmedLeft(26).reduced(0, 8);
-    const int maximum = guitar ? 14 : 120;
+    const int maximum = 14;
     const auto y = [&](double value) { return plot.getBottom() - static_cast<float>(plot.getHeight() * value / maximum); };
     g.setFont(type(12));
-    for (int tick = 0; tick <= maximum; tick += guitar ? 7 : 40)
+    for (int tick = 0; tick <= maximum; tick += 7)
     {
         g.setColour(muted.withAlpha(0.25f));
         g.drawHorizontalLine(juce::roundToInt(y(tick)), (float)plot.getX(), (float)plot.getRight());
@@ -260,10 +279,10 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
             const float h = std::max(2.0f, plot.getBottom() - y(value));
             g.fillRect(left, plot.getBottom() - h, step * 0.30f, h);
         };
-        bar(x - step * 0.32f, guitar ? 0 : 80, muted);
+        bar(x - step * 0.32f, 0, muted);
         bar(x + step * 0.02f, values[i], accent);
         g.setColour(foreground);
-        g.drawText(juce::MidiMessage::getMidiNoteName(guitar ? voicing[i] : melody[i], true, true, 4),
+        g.drawText(juce::MidiMessage::getMidiNoteName(voicing[i], true, true, 4),
                    juce::roundToInt(x) - 20, labels.getY(), 40, 20, juce::Justification::centred);
     }
     g.setColour(muted);

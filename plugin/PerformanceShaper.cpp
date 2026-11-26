@@ -79,7 +79,13 @@ std::optional<PerformanceShaper::NoteOn> PerformanceShaper::noteOn(int sample, i
         held = true;
         ++history.heldCount;
     }
-    const auto shaped = std::clamp(velocity + static_cast<int>(std::lround(change * amount)), 1, 127);
+    double adjustment = change * amount;
+    if ((family == InstrumentFamily::strings || family == InstrumentFamily::winds) && amount > 0.5)
+    {
+        const double extra = change < 0 ? -5.0 : change > 0 ? 2.0 : 0.0;
+        adjustment += extra * (2.0 * amount - 1.0);
+    }
+    const auto shaped = std::clamp(velocity + static_cast<int>(std::lround(adjustment)), 1, 127);
     const NoteOn note { when, channel, pitch, shaped };
     if (!strumsChords() || history.high <= history.low || delayedCount == delayed.size())
         return note;

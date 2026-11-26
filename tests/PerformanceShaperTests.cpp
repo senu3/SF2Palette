@@ -43,16 +43,26 @@ int main()
     }
 
     shaper.setFamily(InstrumentFamily::strings);
-    check(shaper.noteOn(0, 0, 60, 100)->velocity == 104, "String attack did not start a phrase");
-    check(shaper.noteOn(1500, 0, 62, 100)->velocity == 91, "Overlapping string notes were not softened");
+    check(shaper.noteOn(0, 0, 60, 100)->velocity == 106, "String attack did not start a phrase");
+    check(shaper.noteOn(1500, 0, 62, 100)->velocity == 86, "Overlapping string notes were not softened");
 
     shaper.setFamily(InstrumentFamily::winds);
-    check(shaper.noteOn(0, 0, 60, 100)->velocity == 106, "Wind phrase did not start with an accent");
+    check(shaper.noteOn(0, 0, 60, 100)->velocity == 108, "Wind phrase did not start with an accent");
     shaper.noteOff(1200, 0, 60);
-    check(shaper.noteOn(2000, 0, 64, 100)->velocity == 93, "Wind transition was not softened");
+    check(shaper.noteOn(2000, 0, 64, 100)->velocity == 88, "Wind transition was not softened");
     shaper.noteOff(3000, 0, 64);
-    check(shaper.noteOn(18000, 0, 64, 100)->velocity == 106, "Wind accent did not reset after a rest");
+    check(shaper.noteOn(18000, 0, 64, 100)->velocity == 108, "Wind accent did not reset after a rest");
 
+    for (const auto family : { InstrumentFamily::strings, InstrumentFamily::winds })
+    {
+        shaper.setFamily(family);
+        shaper.beginBlock({50}, rate, beat);
+        const bool strings = family == InstrumentFamily::strings;
+        check(shaper.noteOn(0, 0, 60, 80)->velocity == (strings ? 82 : 83), "Half-strength attack changed");
+        check(shaper.noteOn(1500, 0, 62, 80)->velocity == (strings ? 75 : 76), "Half-strength legato changed");
+        check(shaper.noteOn(3000, 0, 74, 80)->velocity == 80, "Leap was softened");
+    }
+    shaper.beginBlock({100}, rate, beat);
     shaper.setFamily(InstrumentFamily::guitar);
     shaper.beginChord(0, 60, 72, 0);
     check(shaper.noteOn(100, 0, 60, 100).has_value(), "Ascending strum did not start on its lowest note");
