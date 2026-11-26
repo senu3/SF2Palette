@@ -69,10 +69,10 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         knob.setTextValueSuffix(i == 3 ? " dB" : "%");
         knob.setDoubleClickReturnValue(true, 0);
         knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
-        knob.onValueChange = [this]
+        knob.onValueChange = [this, i]
         {
             instrument.setPerformanceSettings({ (int)knobs[0].getValue(), (int)knobs[1].getValue(),
-                                                (int)knobs[2].getValue(), (int)knobs[3].getValue() });
+                                                (int)knobs[2].getValue(), (int)knobs[3].getValue() }, status.selection, i == 0);
             syncPerformanceControls();
         };
         auto& label = knobLabels[i];
@@ -338,6 +338,9 @@ void SoundFontEditor::refresh()
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     preset.setText(selected ? selected->name : "-", juce::dontSendNotification);
     address.setText(selected ? selected->address() : juce::String(), juce::dontSendNotification);
+    syncPerformanceControls();
+    for (size_t i = 1; i < knobs.size(); ++i)
+        knobs[i].setEnabled(status.presets != nullptr && !status.loading);
     presetList.setEnabled(!status.loading && status.presets != nullptr);
     if (status.presets != oldPresets)
     {

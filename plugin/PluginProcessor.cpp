@@ -143,6 +143,7 @@ bool SoundFontProcessor::requestPreset(uint32_t generation, uint32_t key)
 
         savedPreset = requestedPreset = key;
         status.selection = selectionFor(generation, key);
+        recallPresetSettings(savedPath);
         wantedSelection.store(status.selection, std::memory_order_release);
     }
 
@@ -175,8 +176,35 @@ PerformanceSettings SoundFontProcessor::getPerformanceSettings() const
     return { options & 255, ((options >> 8) & 255) - 100, ((options >> 16) & 255) - 100, (options >> 24) - 24 };
 }
 
-void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings)
+void SoundFontProcessor::recallPresetSettings(const juce::String& path)
 {
+    const auto entry = presetSettings.find({ path, status.presetKey() });
+    auto settings = status.presets && entry != presetSettings.end() ? entry->second : PerformanceSettings {};
+    settings.strength = getPerformanceSettings().strength;
+    performanceOptions.store(packPerformance(settings), std::memory_order_relaxed);
+}
+
+void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings, uint64_t selection, bool strengthOnly)
+{
+    std::lock_guard lock(controlMutex);
+    const auto current = getPerformanceSettings();
+    if (strengthOnly)
+    {
+        const int strength = settings.strength;
+        settings = current;
+        settings.strength = strength;
+    }
+    else
+    {
+        if (!status.presets || status.loading || status.selection != selection)
+            return;
+        settings.strength = current.strength;
+        const auto key = std::make_pair(savedPath, status.presetKey());
+        if (settings.brightness || settings.release || settings.volumeDb)
+            presetSettings[key] = settings;
+        else
+            presetSettings.erase(key);
+    }
     const auto options = packPerformance(settings);
     if (performanceOptions.exchange(options, std::memory_order_relaxed) != options)
         triggerAsyncUpdate();
@@ -267,6 +295,7 @@ void SoundFontProcessor::loadOnWorker()
             else if (path.isEmpty())
                 savedPreset.reset();
 
+            recallPresetSettings(activeFile.getFullPathName());
             wantedSelection.store(status.selection, std::memory_order_release);
             superseded = pending.exchange(engine.release(), std::memory_order_acq_rel);
             publishedRate = rate;
@@ -300,14 +329,20 @@ void SoundFontProcessor::handleAsyncUpdate()
 void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
 {
     juce::XmlElement state("SoundFontMCP");
-    state.setAttribute("version", 4);
-    const auto performance = getPerformanceSettings();
-    state.setAttribute("brightness", performance.brightness);
-    state.setAttribute("release", performance.release);
-    state.setAttribute("volumeDb", performance.volumeDb);
-    state.setAttribute("performanceStrength", performance.strength);
+    state.setAttribute("version", 5);
     {
         std::lock_guard lock(controlMutex);
+        state.setAttribute("performanceStrength", getPerformanceSettings().strength);
+        for (const auto& [key, settings] : presetSettings)
+        {
+            auto* entry = state.createNewChildElement("PresetTone");
+            entry->setAttribute("file", key.first);
+            entry->setAttribute("bank", static_cast<int>(key.second >> 16));
+            entry->setAttribute("program", static_cast<int>(key.second & 0xffff));
+            entry->setAttribute("brightness", settings.brightness);
+            entry->setAttribute("release", settings.release);
+            entry->setAttribute("volumeDb", settings.volumeDb);
+        }
         state.setAttribute("soundFontPath", savedPath);
         if (savedPreset)
         {
@@ -325,7 +360,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
         return;
 
     const auto version = state->getIntAttribute("version");
-    if (version < 1 || version > 4)
+    if (version != 5)
         return;
 
     const auto path = state->getStringAttribute("soundFontPath");
@@ -335,15 +370,28 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
     std::optional<uint32_t> preset;
     const auto bank = state->getIntAttribute("bank", -1);
     const auto program = state->getIntAttribute("program", -1);
-    if (version >= 2 && juce::isPositiveAndBelow(bank, 65536) && juce::isPositiveAndBelow(program, 128))
+    if (juce::isPositiveAndBelow(bank, 65536) && juce::isPositiveAndBelow(program, 128))
         preset = SoundFontPreset { bank, program, {} }.key();
 
-    const PerformanceSettings performance { version == 4 ? state->getIntAttribute("performanceStrength") : 0,
-        state->getIntAttribute("brightness"), state->getIntAttribute("release"), state->getIntAttribute("volumeDb") };
-    performanceOptions.store(packPerformance(performance), std::memory_order_relaxed);
+    decltype(presetSettings) restored;
+    for (const auto* entry : state->getChildWithTagNameIterator("PresetTone"))
+    {
+        const auto file = entry->getStringAttribute("file");
+        const int entryBank = entry->getIntAttribute("bank", -1);
+        const int entryProgram = entry->getIntAttribute("program", -1);
+        if (!juce::File::isAbsolutePath(file) || !juce::isPositiveAndBelow(entryBank, 65536)
+            || !juce::isPositiveAndBelow(entryProgram, 128))
+            continue;
+        restored[{ file, SoundFontPreset { entryBank, entryProgram, {} }.key() }] = {
+            0, juce::jlimit(-100, 100, entry->getIntAttribute("brightness")),
+            juce::jlimit(-100, 100, entry->getIntAttribute("release")),
+            juce::jlimit(-24, 12, entry->getIntAttribute("volumeDb")) };
+    }
 
-    // Host state restore may immediately precede offline rendering.
     std::unique_lock lock(controlMutex);
+    presetSettings.swap(restored);
+    performanceOptions.store(packPerformance({ state->getIntAttribute("performanceStrength") }),
+                             std::memory_order_relaxed);
     requestedPath = path;
     requestedPreset = preset;
     restoring = true;

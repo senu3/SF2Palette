@@ -5,6 +5,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <condition_variable>
 #include <mutex>
+#include <map>
 #include <thread>
 #include <tuple>
 
@@ -40,7 +41,7 @@ public:
     juce::String getInstanceId() const;
     juce::String getConnectionStatus() const;
     PerformanceSettings getPerformanceSettings() const;
-    void setPerformanceSettings(PerformanceSettings settings);
+    void setPerformanceSettings(PerformanceSettings settings, uint64_t selection, bool strengthOnly);
 
     const juce::String getName() const override { return JucePlugin_Name; }
     bool acceptsMidi() const override { return true; }
@@ -66,6 +67,7 @@ public:
 private:
     void loadOnWorker();
     void scheduleLoad();
+    void recallPresetSettings(const juce::String& path);
     void waitForLoad(std::unique_lock<std::mutex>& lock);
     void handleAsyncUpdate() override;
 
@@ -80,6 +82,7 @@ private:
     mutable std::mutex controlMutex;
     std::condition_variable workChanged;
     SoundFontStatus status;
+    std::map<std::pair<juce::String, uint32_t>, PerformanceSettings> presetSettings;
     juce::String savedPath, requestedPath;
     std::optional<uint32_t> savedPreset, requestedPreset;
     uint32_t nextGeneration = 0;
