@@ -43,6 +43,7 @@ private:
     std::array<Pedal, 16> pedals {};
     int64_t pedalClock = 0;
     InstrumentFamily activeFamily = InstrumentFamily::other;
+    int lastAttack = 0, lastDecay = 0, lastSustain = 0;
     int lastBrightness = 0, lastRelease = 0;
     float outputGain = 1.0f;
     int holdSamples = 0;

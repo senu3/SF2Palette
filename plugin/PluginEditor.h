@@ -19,6 +19,15 @@ private:
     void browse();
     void paintPreview(juce::Graphics&, juce::Rectangle<int>);
     juce::ComboBox previewSource;
+    juce::TextButton envelopeTab { "ADSR" };
+    juce::Rectangle<float> envelopePlot() const;
+    std::array<juce::Point<float>, 4> envelopePoints() const;
+    void paintEnvelope(juce::Graphics&);
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
+    int draggedPoint = -1;
+    uint64_t draggedSelection = 0;
     PerformanceSettings previewSettings;
     void refresh();
     void rebuildGroups();

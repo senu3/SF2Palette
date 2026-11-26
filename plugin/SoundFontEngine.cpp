@@ -228,15 +228,22 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     if (synth == nullptr)
         return;
 
-    if (settings.brightness != lastBrightness || settings.release != lastRelease)
+    if (settings.brightness != lastBrightness || settings.release != lastRelease
+        || settings.attack != lastAttack || settings.decay != lastDecay || settings.sustain != lastSustain)
     {
         for (int ch = 0; ch < 16; ++ch)
         {
             synth->fluid_synth_set_gen(synth->handle, ch, GEN_FILTERFC, settings.brightness * 36.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVATTACK, settings.attack * 24.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVDECAY, settings.decay * 24.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVSUSTAIN, -settings.sustain * 2.4f);
             synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVRELEASE, settings.release * 24.0f);
         }
         lastBrightness = settings.brightness;
         lastRelease = settings.release;
+        lastAttack = settings.attack;
+        lastDecay = settings.decay;
+        lastSustain = settings.sustain;
     }
     auto* left = audio.getWritePointer(0);
     auto* right = audio.getWritePointer(1);

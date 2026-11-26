@@ -71,8 +71,12 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
         knob.onValueChange = [this, i]
         {
-            instrument.setPerformanceSettings({ (int)knobs[0].getValue(), (int)knobs[1].getValue(),
-                                                (int)knobs[2].getValue(), (int)knobs[3].getValue() }, status.selection, i == 0);
+            auto settings = instrument.getPerformanceSettings();
+            settings.strength = (int)knobs[0].getValue();
+            settings.brightness = (int)knobs[1].getValue();
+            settings.release = (int)knobs[2].getValue();
+            settings.volumeDb = (int)knobs[3].getValue();
+            instrument.setPerformanceSettings(settings, status.selection, i == 0);
             syncPerformanceControls();
         };
         auto& label = knobLabels[i];
@@ -99,6 +103,9 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     presetList.setColour(juce::ListBox::backgroundColourId, panel);
     addAndMakeVisible(presetList);
 
+    envelopeTab.setClickingTogglesState(true);
+    envelopeTab.onClick = [this] { previewSource.setVisible(!envelopeTab.getToggleState()); repaint(); };
+    addAndMakeVisible(envelopeTab);
     previewSource.addItemList({ "Selected preset", "Piano", "Strings", "Winds", "Guitar" }, 1);
     previewSource.setSelectedId(1);
     previewSource.setTitle("Preview instrument");
@@ -131,7 +138,10 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
-    paintPreview(graphics, { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, 195 });
+    if (envelopeTab.getToggleState())
+        paintEnvelope(graphics);
+    else
+        paintPreview(graphics, { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, 195 });
     graphics.setColour(panel);
     graphics.drawHorizontalLine(getHeight() - 44, 24.0f, static_cast<float>(getWidth() - 24));
 }
@@ -263,10 +273,107 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
                                        : "Shaped  /  Off", legend, juce::Justification::centredLeft);
 }
 
+juce::Rectangle<float> SoundFontEditor::envelopePlot() const
+{
+    return { getWidth() * 0.5f + 22, 150, getWidth() * 0.5f - 70, 86 };
+}
+
+std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints() const
+{
+    const auto r = envelopePlot();
+    const auto& s = previewSettings;
+    const float peak = r.getX() + r.getWidth() * (0.13f + 0.001f * s.attack);
+    const float knee = peak + r.getWidth() * (0.22f + 0.0017f * s.decay);
+    const float level = r.getCentreY() - r.getHeight() * 0.004f * s.sustain;
+    const float off = r.getX() + r.getWidth() * 0.68f;
+    return {{ {peak, r.getY()}, {knee, level}, {off, level},
+              {off + r.getWidth() * (0.17f + 0.0013f * s.release), r.getBottom()} }};
+}
+
+void SoundFontEditor::paintEnvelope(juce::Graphics& g)
+{
+    const auto r = envelopePlot();
+    g.setColour(panel);
+    g.fillRoundedRectangle(getWidth()*0.5f, 92, getWidth()*0.5f-24, 195, 9);
+    g.setColour(foreground);
+    g.setFont(type(17));
+    g.drawText("Volume envelope", (int)r.getX(), 104, 200, 28, juce::Justification::centredLeft);
+    if (!status.presets)
+    {
+        g.drawText("Select a preset to edit its envelope.", r.toNearestInt(), juce::Justification::centred);
+        return;
+    }
+    const auto points = envelopePoints();
+    g.setColour(muted);
+    g.drawVerticalLine(juce::roundToInt(points[2].x), r.getY(), r.getBottom());
+    g.setFont(type(12));
+    g.drawText("Note off", (int)points[2].x-25, (int)r.getBottom()+3, 50, 16, juce::Justification::centred);
+    juce::Path curve;
+    curve.startNewSubPath(r.getBottomLeft());
+    for (auto pt : points) curve.lineTo(pt);
+    g.setColour(accent);
+    g.strokePath(curve, juce::PathStrokeType(2));
+    const char* labels[] = {"A","D/S","S","R"};
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto pt = points[i];
+        g.fillEllipse(pt.x-4, pt.y-4, 8, 8);
+        g.drawText(labels[i], (int)pt.x-14, (int)pt.y-20, 28, 16, juce::Justification::centred);
+    }
+    const auto& s = previewSettings;
+    g.setColour(muted);
+    g.drawText("Relative to preset   A " + juce::String(s.attack) + "%   D " + juce::String(s.decay)
+        + "%   S " + juce::String(s.sustain) + "%   R " + juce::String(s.release) + "%",
+        (int)r.getX(), 260, (int)r.getWidth(), 20, juce::Justification::centredLeft);
+}
+
+void SoundFontEditor::mouseDown(const juce::MouseEvent& e)
+{
+    draggedPoint = -1;
+    if (!envelopeTab.getToggleState() || !status.presets || status.loading) return;
+    const auto points = envelopePoints();
+    float nearest = 14;
+    for (int i = 0; i < 4; ++i)
+    {
+        const auto distance = points[i].getDistanceFrom(e.position);
+        if (distance < nearest) { nearest = distance; draggedPoint = i; }
+    }
+    draggedSelection = status.selection;
+}
+
+void SoundFontEditor::mouseDrag(const juce::MouseEvent& e)
+{
+    if (draggedPoint < 0 || draggedSelection != status.selection) return;
+    auto s = instrument.getPerformanceSettings();
+    const auto r = envelopePlot();
+    const float x = (e.position.x - r.getX()) / r.getWidth();
+    const auto adjust = [](float v) { return juce::jlimit(-100,100,juce::roundToInt(v)); };
+    if (draggedPoint == 0) s.attack = adjust((x-0.13f)/0.001f);
+    if (draggedPoint == 1) s.decay = adjust((x-0.35f-0.001f*s.attack)/0.0017f);
+    if (draggedPoint == 1 || draggedPoint == 2)
+        s.sustain = adjust((r.getCentreY()-e.position.y)/(r.getHeight()*0.004f));
+    if (draggedPoint == 3) s.release = adjust((x-0.85f)/0.0013f);
+    instrument.setPerformanceSettings(s, draggedSelection, false);
+    syncPerformanceControls();
+}
+
+void SoundFontEditor::mouseDoubleClick(const juce::MouseEvent&)
+{
+    if (draggedPoint < 0 || draggedSelection != status.selection) return;
+    auto s = instrument.getPerformanceSettings();
+    if (draggedPoint == 0) s.attack = 0;
+    if (draggedPoint == 1) s.decay = 0;
+    if (draggedPoint == 1 || draggedPoint == 2) s.sustain = 0;
+    if (draggedPoint == 3) s.release = 0;
+    instrument.setPerformanceSettings(s, draggedSelection, false);
+    syncPerformanceControls();
+}
+
 void SoundFontEditor::resized()
 {
     const auto width = getWidth() / 2;
-    previewSource.setBounds(getWidth() - 197, 105, 154, 27);
+    envelopeTab.setBounds(getWidth() - 93, 105, 52, 27);
+    previewSource.setBounds(getWidth() - 240, 105, 142, 27);
     loadState.setBounds(width - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
@@ -322,7 +429,9 @@ void SoundFontEditor::timerCallback()
 void SoundFontEditor::syncPerformanceControls()
 {
     const auto settings = instrument.getPerformanceSettings();
-    if (settings.strength != previewSettings.strength)
+    if (settings.strength != previewSettings.strength || settings.attack != previewSettings.attack
+        || settings.decay != previewSettings.decay || settings.sustain != previewSettings.sustain
+        || settings.release != previewSettings.release)
         repaint();
     previewSettings = settings;
     const int values[] = { settings.strength, settings.brightness, settings.release, settings.volumeDb };

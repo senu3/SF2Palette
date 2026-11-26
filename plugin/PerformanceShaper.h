@@ -19,6 +19,7 @@ struct PerformanceSettings
 {
     int strength = 0;
     int brightness = 0, release = 0, volumeDb = 0;
+    int attack = 0, decay = 0, sustain = 0;
 };
 
 inline int pianoHoldSamples(double rate, PerformanceSettings settings)

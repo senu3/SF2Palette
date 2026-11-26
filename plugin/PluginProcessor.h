@@ -74,7 +74,7 @@ private:
     // These pointers transfer exclusive ownership. Only the audio thread uses active.
     std::atomic<SoundFontEngine*> pending { nullptr }, retired { nullptr };
     std::atomic<uint64_t> wantedSelection { 0 }, appliedSelection { 0 };
-    std::atomic<int> performanceOptions { (100 << 8) | (100 << 16) | (24 << 24) };
+    std::atomic<uint64_t> performanceOptions { (100 << 8) | (100 << 16) | (24 << 24) | (100ull << 32) | (100ull << 40) | (100ull << 48) };
     SoundFontEngine* active = nullptr;
     std::atomic<bool> resetRequested { false };
     double playbackRate = 44100.0;
