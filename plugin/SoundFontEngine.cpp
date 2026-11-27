@@ -39,7 +39,7 @@ InstrumentFamily classifyPreset(const SoundFontPreset& preset, bool useGmFallbac
         return std::any_of(terms.begin(), terms.end(),
                            [&](const char* term) { return preset.name.containsIgnoreCase(term); });
     };
-    if (preset.bank == 128 || preset.name.startsWithIgnoreCase("harp")
+    if (preset.drumKit || preset.name.startsWithIgnoreCase("harp")
         || contains({ "pizz", "tremolo strings", "harpsichord" }))
         return InstrumentFamily::other;
     if (contains({ "piano", "pianoforte" }))
@@ -225,7 +225,18 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
     entries->erase(std::unique(entries->begin(), entries->end(),
                                [](const auto& a, const auto& b) { return a.key() == b.key(); }), entries->end());
     for (auto& entry : *entries)
+    {
+        entry.drumKit = entry.bank == 128;
+        if (entry.bank == 127)
+        {
+            const auto name = entry.name.trim();
+            const auto* drum = findPreset(*entries, (128u << 16) | static_cast<uint32_t>(entry.program));
+            entry.drumKit = name.containsIgnoreCase("drum kit") || name.endsWithIgnoreCase(" kit")
+                || (drum && name.isNotEmpty() && (drum->name.trim().equalsIgnoreCase(name)
+                    || drum->name.trim().equalsIgnoreCase(name + " Set")));
+        }
         entry.family = classifyPreset(entry, entries->size() > 1);
+    }
 
     synth = std::move(engine);
     presets = entries;

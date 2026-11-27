@@ -9,6 +9,7 @@ struct SoundFontPreset
     int bank, program;
     juce::String name;
     InstrumentFamily family = InstrumentFamily::other;
+    bool drumKit = false;
 
     uint32_t key() const { return (static_cast<uint32_t>(bank) << 16) | static_cast<uint32_t>(program); }
     juce::String address() const { return "Bank " + juce::String(bank) + " / Program " + juce::String(program); }

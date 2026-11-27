@@ -16,7 +16,7 @@ constexpr const char* groupNames[] = { "Piano", "Chromatic percussion", "Organ",
 
 int presetGroup(const SoundFontPreset& entry)
 {
-    return entry.bank == 128 ? 16 : entry.program / 8;
+    return entry.drumKit ? 16 : entry.program / 8;
 }
 
 juce::String programNumber(int zeroBased)
