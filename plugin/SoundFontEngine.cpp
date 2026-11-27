@@ -5,6 +5,33 @@
 
 namespace
 {
+// Only repair the outer size when the three SoundFont lists span the entire file.
+bool needsRiffSizeRepair(const juce::File& file)
+{
+    juce::FileInputStream input(file);
+    const auto length = input.getTotalLength();
+    if (!input.openedOk() || length < 12 || length - 8 > UINT32_MAX)
+        return false;
+
+    char tag[4];
+    const auto matches = [&](const char* expected)
+    {
+        return input.read(tag, 4) == 4 && std::memcmp(tag, expected, 4) == 0;
+    };
+    if (!matches("RIFF") || static_cast<uint32_t>(input.readInt()) == length - 8 || !matches("sfbk"))
+        return false;
+    for (const char* kind : { "INFO", "sdta", "pdta" })
+    {
+        if (!matches("LIST"))
+            return false;
+        const auto size = static_cast<uint32_t>(input.readInt());
+        const auto end = input.getPosition() + size + (size & 1u);
+        if (size < 4 || end > length || !matches(kind) || !input.setPosition(end))
+            return false;
+    }
+    return input.getPosition() == length;
+}
+
 InstrumentFamily classifyPreset(const SoundFontPreset& preset, bool useGmFallback)
 {
     const auto contains = [&](std::initializer_list<const char*> terms)
@@ -137,7 +164,32 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
         return false;
     }
 
-    engine->soundFontId = engine->fluid_synth_sfload(engine->handle, file.getFullPathName().toRawUTF8(), 0);
+    juce::File loadFile = file;
+    std::unique_ptr<juce::TemporaryFile> repaired;
+    if (needsRiffSizeRepair(file))
+    {
+        repaired = std::make_unique<juce::TemporaryFile>(file.getFileExtension());
+        loadFile = repaired->getFile();
+        if (!file.copyFileTo(loadFile))
+        {
+            error = "Could not create a temporary SoundFont copy for RIFF size repair.";
+            return false;
+        }
+        juce::FileOutputStream output(loadFile);
+        if (!output.openedOk() || !output.setPosition(4)
+            || !output.writeInt(static_cast<int>(loadFile.getSize() - 8)))
+        {
+            error = "Could not repair the temporary SoundFont header.";
+            return false;
+        }
+        output.flush();
+        if (output.getStatus().failed())
+        {
+            error = output.getStatus().getErrorMessage();
+            return false;
+        }
+    }
+    engine->soundFontId = engine->fluid_synth_sfload(engine->handle, loadFile.getFullPathName().toRawUTF8(), 0);
     auto* soundFont = engine->soundFontId == FLUID_FAILED ? nullptr
         : engine->fluid_synth_get_sfont_by_id(engine->handle, engine->soundFontId);
     if (soundFont == nullptr)
