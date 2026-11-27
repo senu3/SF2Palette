@@ -34,7 +34,11 @@ void SoundFontEditor::AuditionButton::paintButton(juce::Graphics& g, bool highli
 {
     auto& look = getLookAndFeel();
     const bool on = getToggleState();
-    look.drawButtonBackground(g, *this, findColour(on ? buttonOnColourId : buttonColourId), highlighted, down);
+    if (highlighted || down || hasKeyboardFocus(true))
+    {
+        g.setColour(muted.withAlpha(down ? 0.20f : 0.12f));
+        g.fillRoundedRectangle(getLocalBounds().toFloat(), 4.0f);
+    }
     g.setFont(look.getTextButtonFont(*this, getHeight()));
     g.setColour(findColour(on ? textColourOnId : textColourOffId).withMultipliedAlpha(isEnabled() ? 1.0f : 0.5f));
     g.drawText(getButtonText(), getLocalBounds().withTrimmedLeft(26).withTrimmedRight(5),
@@ -147,8 +151,8 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     auditionButton.setToggleState(instrument.autoAudition.load(), juce::dontSendNotification);
     auditionButton.setTitle("Auto Audition");
     auditionButton.setTooltip("Play presets as you select them. Double-click a preset to hear it again.");
-    auditionButton.setColour(juce::TextButton::buttonOnColourId, accent);
-    auditionButton.setColour(juce::TextButton::textColourOnId, background);
+    auditionButton.setColour(juce::TextButton::textColourOffId, muted);
+    auditionButton.setColour(juce::TextButton::textColourOnId, accent);
     auditionButton.onClick = [this]
     {
         instrument.autoAudition.store(auditionButton.getToggleState());
@@ -467,8 +471,8 @@ void SoundFontEditor::resized()
     loadState.setBounds(getWidth() - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
-    auditionButton.setBounds(width - 170, 219, 131, 25);
-    preset.setBounds(40, 215, width - 216, 24);
+
+    preset.setBounds(40, 215, width - 80, 24);
     address.setBounds(40, 239, width - 80, 20);
     int y = 282;
     if (groupFilter.isVisible() || programFilter.isVisible())
@@ -490,6 +494,7 @@ void SoundFontEditor::resized()
     }
     message.setBounds(25, getHeight() - 80, width - 50, 32);
     connection.setBounds(25, getHeight() - 38, width - 145, 28);
+    auditionButton.setBounds(getWidth() - 257, getHeight() - 36, 131, 26);
     copyIdButton.setBounds(getWidth() - 110, getHeight() - 36, 86, 26);
 }
 
