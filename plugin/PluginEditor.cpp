@@ -452,12 +452,13 @@ void SoundFontEditor::resized()
 void SoundFontEditor::browse()
 {
     chooser = std::make_unique<juce::FileChooser>("Open a SoundFont", juce::File(), "*.sf2;*.sf3");
+    const bool locate = status.needsLocate;
     chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [safeEditor = juce::Component::SafePointer<SoundFontEditor>(this)](const juce::FileChooser& dialog)
+        [safeEditor = juce::Component::SafePointer<SoundFontEditor>(this), locate](const juce::FileChooser& dialog)
         {
             if (safeEditor != nullptr && dialog.getResult() != juce::File())
             {
-                safeEditor->instrument.openSoundFont(dialog.getResult());
+                safeEditor->instrument.openSoundFont(dialog.getResult(), locate);
                 safeEditor->refresh();
             }
         });
@@ -490,6 +491,7 @@ void SoundFontEditor::refresh()
 {
     const auto oldPresets = status.presets;
     status = instrument.getSoundFontStatus();
+    browseButton.setButtonText(status.needsLocate ? "Locate..." : "Browse...");
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     preset.setText(selected ? selected->name : "-", juce::dontSendNotification);

@@ -117,11 +117,13 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
     midi.clear();
 }
 
-void SoundFontProcessor::openSoundFont(const juce::File& file)
+void SoundFontProcessor::openSoundFont(const juce::File& file, bool locate)
 {
     std::lock_guard lock(controlMutex);
+    if (locate && !status.needsLocate) return;
+    relinking = locate;
     requestedPath = file.getFullPathName();
-    requestedPreset.reset();
+    requestedPreset = locate ? savedPreset : std::nullopt;
     restoring = false;
     notifyOnLoad = true;
     scheduleLoad();
@@ -299,6 +301,15 @@ void SoundFontProcessor::loadOnWorker()
             else if (path.isEmpty())
                 savedPreset.reset();
 
+            if (loaded && relinking && previousPath != path)
+            {
+                for (auto it = presetSettings.begin(); it != presetSettings.end();)
+                {
+                    if (it->first.first != previousPath) { ++it; continue; }
+                    presetSettings[{ path, it->first.second }] = it->second;
+                    it = presetSettings.erase(it);
+                }
+            }
             recallPresetSettings(activeFile.getFullPathName());
             wantedSelection.store(status.selection, std::memory_order_release);
             superseded = pending.exchange(engine.release(), std::memory_order_acq_rel);
@@ -313,6 +324,10 @@ void SoundFontProcessor::loadOnWorker()
         restoring = false;
         notifyOnLoad = false;
         status.error = error.isEmpty() ? juce::String() : file.getFileName() + ": " + error;
+        if (loaded || fromProject)
+            status.needsLocate = !loaded && path.isNotEmpty();
+        if (status.needsLocate) status.fileName = juce::File(savedPath).getFileName();
+        relinking = false;
         status.loading = false;
         finishedVersion = version;
         workChanged.notify_all();
@@ -404,6 +419,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
                              std::memory_order_relaxed);
     requestedPath = path;
     requestedPreset = preset;
+    relinking = false;
     restoring = true;
     notifyOnLoad = false;
     scheduleLoad();
