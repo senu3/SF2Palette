@@ -27,6 +27,7 @@ public:
     void render(juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi,
                 PerformanceSettings settings, std::optional<PerformanceBeat> beat);
     void reset();
+    void audition();
 
     const double sampleRate;
     std::shared_ptr<const std::vector<SoundFontPreset>> presets;
@@ -46,8 +47,9 @@ private:
     int lastAttack = 0, lastDecay = 0, lastSustain = 0;
     int lastBrightness = 0, lastRelease = 0;
     float outputGain = 1.0f;
-    int holdSamples = 0;
+    int auditionSamples = 0;
     InstrumentFamily detectedFamily = InstrumentFamily::other;
+    int holdSamples = 0;
     void releasePedal(int channel);
     void handleMidi(const juce::MidiMessageMetadata& event, int sample);
     void analyseChords(juce::MidiBufferIterator cursor, juce::MidiBufferIterator end, int sample);

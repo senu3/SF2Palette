@@ -151,6 +151,7 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
     engine->settings = engine->new_fluid_settings();
     if (engine->settings == nullptr
         || engine->fluid_settings_setnum(engine->settings, "synth.sample-rate", sampleRate) != FLUID_OK
+        || engine->fluid_settings_setint(engine->settings, "synth.midi-channels", 32) != FLUID_OK
         || engine->fluid_settings_setint(engine->settings, "synth.threadsafe-api", 0) != FLUID_OK)
     {
         error = "Could not configure the synthesizer at this sample rate.";
@@ -251,7 +252,7 @@ bool SoundFontEngine::selectPreset(uint32_t key)
     if (entry == nullptr)
         return false;
 
-    for (int channel = 0; channel < 16; ++channel)
+    for (int channel = 0; channel <= 16; ++channel)
     {
         if (synth->fluid_synth_program_select(synth->handle, channel, synth->soundFontId,
                                              static_cast<int>(key >> 16), static_cast<int>(key & 0xffff)) != FLUID_OK)
@@ -259,10 +260,20 @@ bool SoundFontEngine::selectPreset(uint32_t key)
     }
     for (int channel = 0; channel < 16; ++channel)
         releasePedal(channel);
+    synth->fluid_synth_all_sounds_off(synth->handle, 16);
+    auditionSamples = 0;
     detectedFamily = activeFamily = entry->family;
     selectedKey = key;
     performance.setFamily(entry->family);
     return true;
+}
+
+void SoundFontEngine::audition()
+{
+    if (!synth) return;
+    synth->fluid_synth_all_sounds_off(synth->handle, 16);
+    synth->fluid_synth_noteon(synth->handle, 16, 60, 80);
+    auditionSamples = static_cast<int>(sampleRate * 0.45);
 }
 
 void SoundFontEngine::releasePedal(int channel)
@@ -280,17 +291,6 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     if (synth == nullptr)
         return;
 
-    if (settings.brightness != lastBrightness || settings.release != lastRelease
-        || settings.attack != lastAttack || settings.decay != lastDecay || settings.sustain != lastSustain)
-    {
-        for (int ch = 0; ch < 16; ++ch)
-        {
-            synth->fluid_synth_set_gen(synth->handle, ch, GEN_FILTERFC, settings.brightness * 36.0f);
-            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVATTACK, settings.attack * 24.0f);
-            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVDECAY, settings.decay * 24.0f);
-            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVSUSTAIN, -settings.sustain * 2.4f);
-            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVRELEASE, settings.release * 24.0f);
-        }
     const auto family = settings.familyFor(detectedFamily);
     if (activeFamily != family)
     {
@@ -298,6 +298,17 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
         activeFamily = family;
         performance.setFamily(family);
     }
+    if (settings.brightness != lastBrightness || settings.release != lastRelease
+        || settings.attack != lastAttack || settings.decay != lastDecay || settings.sustain != lastSustain)
+    {
+        for (int ch = 0; ch <= 16; ++ch)
+        {
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_FILTERFC, settings.brightness * 36.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVATTACK, settings.attack * 24.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVDECAY, settings.decay * 24.0f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVSUSTAIN, -settings.sustain * 2.4f);
+            synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVRELEASE, settings.release * 24.0f);
+        }
         lastBrightness = settings.brightness;
         lastRelease = settings.release;
         lastAttack = settings.attack;
@@ -314,10 +325,13 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     int position = 0;
     const auto renderUpTo = [&](int end)
     {
-        if (end > position)
+        while (end > position)
         {
-            synth->fluid_synth_write_float(synth->handle, end - position, left, position, 1, right, position, 1);
-            position = end;
+            const int length = auditionSamples ? std::min(auditionSamples, end - position) : end - position;
+            synth->fluid_synth_write_float(synth->handle, length, left, position, 1, right, position, 1);
+            position += length;
+            if (auditionSamples > 0 && (auditionSamples -= length) == 0)
+                synth->fluid_synth_noteoff(synth->handle, 16, 60);
         }
     };
 
@@ -469,11 +483,12 @@ void SoundFontEngine::reset()
     lastBrightness = lastRelease = -101;
     pedals = {};
     pedalClock = 0;
+    auditionSamples = 0;
     performance.reset();
     if (synth == nullptr)
         return;
 
-    for (int channel = 0; channel < 16; ++channel)
+    for (int channel = 0; channel <= 16; ++channel)
     {
         synth->fluid_synth_all_sounds_off(synth->handle, channel);
         synth->fluid_synth_cc(synth->handle, channel, 121, 0);

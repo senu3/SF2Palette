@@ -30,6 +30,34 @@ juce::Font type(float size, int style = juce::Font::plain)
 }
 }
 
+void SoundFontEditor::AuditionButton::paintButton(juce::Graphics& g, bool highlighted, bool down)
+{
+    auto& look = getLookAndFeel();
+    const bool on = getToggleState();
+    look.drawButtonBackground(g, *this, findColour(on ? buttonOnColourId : buttonColourId), highlighted, down);
+    g.setFont(look.getTextButtonFont(*this, getHeight()));
+    g.setColour(findColour(on ? textColourOnId : textColourOffId).withMultipliedAlpha(isEnabled() ? 1.0f : 0.5f));
+    g.drawText(getButtonText(), getLocalBounds().withTrimmedLeft(26).withTrimmedRight(5),
+               juce::Justification::centred);
+    juce::Graphics::ScopedSaveState save(g);
+    g.addTransform(juce::AffineTransform::translation(8.0f, getHeight() * 0.5f - 8.0f));
+    juce::Path icon;
+    icon.startNewSubPath(1, 6);
+    icon.lineTo(4, 6); icon.lineTo(8, 3); icon.lineTo(8, 13);
+    icon.lineTo(4, 10); icon.lineTo(1, 10); icon.closeSubPath();
+    if (on)
+    {
+        icon.startNewSubPath(11, 5); icon.quadraticTo(14, 8, 11, 11);
+        icon.startNewSubPath(13, 2.5f); icon.quadraticTo(18, 8, 13, 13.5f);
+    }
+    else
+    {
+        icon.startNewSubPath(2, 1.5f); icon.lineTo(14, 14.5f);
+    }
+    g.setColour(juce::Colours::white.withAlpha(isEnabled() ? 1.0f : 0.5f));
+    g.strokePath(icon, juce::PathStrokeType(1.35f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
 SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     : AudioProcessorEditor(processor), instrument(processor)
 {
@@ -115,6 +143,19 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     envelopeTab.setClickingTogglesState(true);
     envelopeTab.onClick = [this] { feelProfile.setVisible(!envelopeTab.getToggleState()); repaint(); };
     addAndMakeVisible(envelopeTab);
+    auditionButton.setClickingTogglesState(true);
+    auditionButton.setToggleState(instrument.autoAudition.load(), juce::dontSendNotification);
+    auditionButton.setTitle("Auto Audition");
+    auditionButton.setTooltip("Play presets as you select them. Double-click a preset to hear it again.");
+    auditionButton.setColour(juce::TextButton::buttonOnColourId, accent);
+    auditionButton.setColour(juce::TextButton::textColourOnId, background);
+    auditionButton.onClick = [this]
+    {
+        instrument.autoAudition.store(auditionButton.getToggleState());
+        pendingAudition = 0;
+        if (auditionButton.getToggleState()) instrument.audition(status.selection);
+    };
+    addAndMakeVisible(auditionButton);
     feelProfile.addItemList({ "Feel: Auto", "Feel: None", "Feel: Piano", "Feel: Strings", "Feel: Winds", "Feel: Guitar" }, 1);
     feelProfile.setTitle("Auto feel for this preset");
     feelProfile.setTooltip("Applies to playback and is saved for this preset.");
@@ -426,7 +467,8 @@ void SoundFontEditor::resized()
     loadState.setBounds(getWidth() - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
-    preset.setBounds(40, 215, width - 80, 24);
+    auditionButton.setBounds(width - 170, 219, 131, 25);
+    preset.setBounds(40, 215, width - 216, 24);
     address.setBounds(40, 239, width - 80, 20);
     int y = 282;
     if (groupFilter.isVisible() || programFilter.isVisible())
@@ -470,6 +512,12 @@ void SoundFontEditor::timerCallback()
 {
     if (!(status == instrument.getSoundFontStatus()))
         refresh();
+    if (pendingAudition && juce::Time::getMillisecondCounterHiRes() >= auditionDue)
+    {
+        if (!status.loading && status.selection == pendingAudition && auditionButton.getToggleState())
+            instrument.audition(pendingAudition);
+        pendingAudition = 0;
+    }
     const auto connectionText = "MCP: " + instrument.getConnectionStatus();
     if (connection.getText() != connectionText)
         connection.setText(connectionText, juce::dontSendNotification);
@@ -495,6 +543,7 @@ void SoundFontEditor::refresh()
     const auto oldPresets = status.presets;
     status = instrument.getSoundFontStatus();
     browseButton.setButtonText(status.needsLocate ? "Locate..." : "Browse...");
+    auditionButton.setEnabled(status.presets && !status.loading);
     feelProfile.setEnabled(status.presets && !status.loading);
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
@@ -637,12 +686,25 @@ void SoundFontEditor::paintListBoxItem(int row, juce::Graphics& graphics, int wi
     }
 }
 
+void SoundFontEditor::listBoxItemDoubleClicked(int row, const juce::MouseEvent&)
+{
+    const auto* entry = presetAt(row);
+    if (!entry || status.loading || entry->key() != status.presetKey()) return;
+    pendingAudition = 0;
+    instrument.audition(status.selection);
+}
+
 void SoundFontEditor::selectedRowsChanged(int row)
 {
     if (!syncingSelection)
         if (const auto* entry = presetAt(row))
         {
-            instrument.requestPreset(status.generation(), entry->key());
+            if (entry->key() != status.presetKey()
+                && instrument.requestPreset(status.generation(), entry->key()) && auditionButton.getToggleState())
+            {
+                pendingAudition = (status.selection & 0xffffffff00000000ULL) | entry->key();
+                auditionDue = juce::Time::getMillisecondCounterHiRes() + 100;
+            }
             refresh();
         }
 }

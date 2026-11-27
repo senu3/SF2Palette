@@ -15,11 +15,19 @@ private:
     int getNumRows() override;
     juce::String getNameForRow(int row) override;
     void paintListBoxItem(int row, juce::Graphics& graphics, int width, int height, bool selected) override;
+    void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override;
+    uint64_t pendingAudition = 0;
+    double auditionDue = 0;
     void selectedRowsChanged(int row) override;
     void browse();
     juce::Rectangle<int> previewBounds() const;
     void paintPreview(juce::Graphics&, juce::Rectangle<int>);
     juce::ComboBox feelProfile;
+    struct AuditionButton final : juce::TextButton
+    {
+        AuditionButton() : TextButton("Auto Audition") {}
+        void paintButton(juce::Graphics&, bool highlighted, bool down) override;
+    } auditionButton;
     juce::TextButton envelopeTab { "ADSR" };
     juce::Rectangle<float> envelopePlot() const;
     std::array<juce::Point<float>, 4> envelopePoints() const;

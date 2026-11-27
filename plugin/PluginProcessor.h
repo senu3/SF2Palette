@@ -35,6 +35,8 @@ public:
     ~SoundFontProcessor() override;
 
     void openSoundFont(const juce::File& file, bool locate = false);
+    std::atomic<bool> autoAudition { false };
+    void audition(uint64_t selection) { auditionRequest.store(selection); }
     SoundFontStatus getSoundFontStatus() const;
     bool requestPreset(uint32_t generation, uint32_t key);
     bool hasAppliedSelection(uint64_t selection) const;
@@ -76,6 +78,7 @@ private:
     std::atomic<uint64_t> wantedSelection { 0 }, appliedSelection { 0 };
     std::atomic<uint64_t> performanceOptions { (100 << 8) | (100 << 16) | (24 << 24) | (100ull << 32) | (100ull << 40) | (100ull << 48) };
     SoundFontEngine* active = nullptr;
+    std::atomic<uint64_t> auditionRequest { 0 };
     bool relinking = false;
     std::atomic<bool> resetRequested { false };
     double playbackRate = 44100.0;

@@ -111,6 +111,8 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
         if (audio.getNumSamples() > 0)
         {
             const auto settings = getPerformanceSettings();
+            const auto audition = auditionRequest.exchange(0);
+            if (audition && audition == appliedSelection.load() && audition == wanted) active->audition();
             active->render(audio, midi, settings, std::nullopt);
         }
     }
@@ -362,9 +364,9 @@ void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
             entry->setAttribute("release", settings.release);
             entry->setAttribute("attack", settings.attack);
             entry->setAttribute("decay", settings.decay);
+            entry->setAttribute("profile", settings.profile);
             entry->setAttribute("sustain", settings.sustain);
             entry->setAttribute("volumeDb", settings.volumeDb);
-            entry->setAttribute("profile", settings.profile);
         }
         state.setAttribute("soundFontPath", savedPath);
         if (savedPreset)
