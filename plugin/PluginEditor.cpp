@@ -206,7 +206,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         line("Piano  /  Pedal comparison", 26, 17, graphText);
         line("C major to F major", 22, 13, graphMuted);
         const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
-        const int laneHeight = (body.getHeight() - 25) / 3;
+        const int laneHeight = (body.getHeight() - 44) / 2;
         const auto drawLane = [&](const char* name, float firstEnd, float secondEnd)
         {
             auto lane = body.removeFromTop(laneHeight);
@@ -226,7 +226,11 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         };
         drawLane("No pedal", 450, 1050);
         drawLane("Assist", std::min(600.0f, 450 + hold), 1050 + hold);
-        drawLane("Held pedal", 1400, 1400);
+        auto axis = body.removeFromTop(19).withTrimmedLeft(82);
+        g.setColour(graphMuted);
+        g.setFont(type(12));
+        g.drawText("0", axis, juce::Justification::centredLeft);
+        g.drawText("1400 ms", axis, juce::Justification::centredRight);
         drawKey(body, "Keys held", graphMuted, 102);
         drawKey(body, "Pedal sustain", graphAccent, 124);
 
@@ -255,6 +259,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         const int noteBand = plot.getBottom() - 42;
         g.setColour(graphMuted);
         g.drawHorizontalLine((int)zero, x(0)-9, x(notes.back().end));
+        juce::Point<float> previous;
         for (size_t i = 0; i < notes.size(); ++i)
         {
             const auto& n = notes[i];
@@ -264,11 +269,14 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
             if (i && notes[i-1].end > n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
             const float centre = x(n.start);
             const float tip = zero - delta * unit;
-            g.setColour(delta == 0 ? graphMuted : graphAccent);
-            g.fillRect(centre-7, std::min(tip, zero), 14.0f, std::max(2.0f, std::abs(tip-zero)));
+            g.setColour(graphAccent);
+            const juce::Point<float> point { centre, tip };
+            if (i > 0) g.drawLine({ previous, point }, 1.8f);
+            g.fillEllipse(centre-3.5f, tip-3.5f, 7, 7);
+            previous = point;
             g.setFont(type(15, juce::Font::bold));
             g.drawText((delta > 0 ? "+" : "") + juce::String(delta), (int)centre-20,
-                       (int)(delta > 0 ? tip-16 : tip+2), 40, 15, juce::Justification::centred);
+                       (int)(delta >= 0 ? tip-19 : tip+4), 40, 15, juce::Justification::centred);
             g.setColour(graphMuted);
             g.setFont(type(14));
             g.fillRect(centre, noteBand+static_cast<float>(i%2)*6, x(n.end)-centre, 5.0f);
@@ -292,37 +300,24 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         values[static_cast<size_t>(slot - std::begin(voicing))] = 1000.0 * note->when / rate;
     }
 
-    auto legend = body.removeFromBottom(25);
-    auto labels = body.removeFromBottom(22);
-    auto plot = body.withTrimmedLeft(26).reduced(0, 8);
-    const int maximum = 14;
-    const auto y = [&](double value) { return plot.getBottom() - static_cast<float>(plot.getHeight() * value / maximum); };
-    g.setFont(type(12));
-    for (int tick = 0; tick <= maximum; tick += 7)
-    {
-        g.setColour(graphMuted.withAlpha(0.25f));
-        g.drawHorizontalLine(juce::roundToInt(y(tick)), (float)plot.getX(), (float)plot.getRight());
-        g.setColour(graphMuted);
-        g.drawText(juce::String(tick), body.getX(), juce::roundToInt(y(tick)) - 8, 22, 16, juce::Justification::centredRight);
-    }
-    const float step = (float)plot.getWidth() / count;
+    auto axis = body.removeFromBottom(20).withTrimmedLeft(38).withTrimmedRight(12);
+    g.setColour(graphMuted);
+    g.setFont(type(13));
+    g.drawText("0", axis, juce::Justification::centredLeft);
+    g.drawText("15 ms", axis, juce::Justification::centredRight);
+    const float rowHeight = body.getHeight() / static_cast<float>(count);
     for (int i = 0; i < count; ++i)
     {
-        const float x = plot.getX() + (i + 0.5f) * step;
-        const auto bar = [&](float left, double value, juce::Colour colour)
-        {
-            g.setColour(colour);
-            const float h = std::max(2.0f, plot.getBottom() - y(value));
-            g.fillRect(left, plot.getBottom() - h, step * 0.30f, h);
-        };
-        bar(x - step * 0.32f, 0, graphMuted);
-        bar(x + step * 0.02f, values[i], graphAccent);
+        const float y = body.getY() + (i + 0.5f) * rowHeight;
         g.setColour(graphText);
         g.drawText(juce::MidiMessage::getMidiNoteName(voicing[i], true, true, 4),
-                   juce::roundToInt(x) - 20, labels.getY(), 40, 20, juce::Justification::centred);
+                   body.getX(), juce::roundToInt(y)-8, 34, 16, juce::Justification::centredLeft);
+        g.setColour(graphMuted.withAlpha(0.25f));
+        g.drawHorizontalLine(juce::roundToInt(y), axis.getX(), axis.getRight());
+        const float onset = axis.getX() + axis.getWidth() * static_cast<float>(values[i] / 15.0);
+        g.setColour(graphAccent);
+        g.fillEllipse(onset-4, y-4, 8, 8);
     }
-    drawKey(legend, "Original MIDI", graphMuted, 112);
-    drawKey(legend, "Auto feel", graphAccent, 96);
 }
 
 juce::Rectangle<float> SoundFontEditor::envelopePlot() const
