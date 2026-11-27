@@ -52,5 +52,7 @@ private:
     juce::ListBox presetList { "Presets", this };
     std::unique_ptr<juce::FileChooser> chooser;
 
+    juce::TooltipWindow tooltips { this };
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SoundFontEditor)
 };

@@ -58,7 +58,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(copyIdButton);
     connection.setColour(juce::Label::textColourId, muted);
 
-    const char* names[] = { "Strength", "Brightness", "Release", "Volume" };
+    const char* names[] = { "Auto feel", "Brightness", "Release", "Volume" };
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         auto& knob = knobs[i];
@@ -66,7 +66,16 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         knob.setRange(i == 0 ? 0 : i == 3 ? -24 : -100, i == 3 ? 12 : 100, 1);
         knob.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 72, 21);
-        knob.setTextValueSuffix(i == 3 ? " dB" : "%");
+        if (i != 0) knob.setTextValueSuffix(i == 3 ? " dB" : "%");
+        if (i == 0)
+        {
+            knob.textFromValueFunction = [](double value) -> juce::String
+            {
+                return value == 0 ? juce::String("Off") : juce::String(juce::roundToInt(value)) + "%";
+            };
+            knob.setTooltip("Automatically adjusts pedal, strum or note attack for the instrument.");
+            knob.updateText();
+        }
         knob.setDoubleClickReturnValue(true, 0);
         knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
         knob.onValueChange = [this, i]
@@ -165,7 +174,11 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         g.setFont(type(size));
         g.drawText(text, body.removeFromTop(height), juce::Justification::centredLeft);
     };
-    line("Performance preview", 28, 18, foreground);
+    const bool active = previewSettings.strength > 0;
+    const auto graphText = active ? foreground : juce::Colour::greyLevel(0.70f);
+    const auto graphMuted = active ? muted : juce::Colour::greyLevel(0.58f);
+    const auto graphAccent = active ? accent : juce::Colour::greyLevel(0.48f);
+    line(active ? "Auto feel preview" : "Auto feel preview  /  Off", 28, 18, foreground);
     body.removeFromTop(2);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     const auto index = previewSource.getSelectedId();
@@ -175,20 +188,20 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
                        : selected ? selected->family : InstrumentFamily::other;
     if (family == InstrumentFamily::other)
     {
-        line(selected ? "This preset uses the original MIDI." : "Choose an instrument above to preview shaping.",
-             40, 15, muted);
+        line(selected ? "This preset uses the original MIDI." : "Choose an instrument above to preview Auto feel.",
+             40, 15, graphMuted);
         return;
     }
     if (family == InstrumentFamily::piano)
     {
-        line("Piano  /  Pedal comparison", 26, 17, foreground);
-        line("C major to F major   /   Same touch and timing", 22, 13, muted);
+        line("Piano  /  Pedal comparison", 26, 17, graphText);
+        line("C major to F major   /   Same touch and timing", 22, 13, graphMuted);
         const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
         const int laneHeight = (body.getHeight() - 25) / 3;
         const auto drawLane = [&](const char* name, float firstEnd, float secondEnd)
         {
             auto lane = body.removeFromTop(laneHeight);
-            g.setColour(foreground);
+            g.setColour(graphText);
             g.drawText(name, lane.removeFromLeft(82), juce::Justification::centredLeft);
             const auto segment = [&](float start, float end, float y, juce::Colour colour)
             {
@@ -197,15 +210,15 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
                 g.fillRect(lane.getX() + start * scale, y, (end - start) * scale, 12.0f);
             };
             const float top = static_cast<float>(lane.getCentreY() - 13);
-            segment(0, 450, top, muted);
-            segment(450, firstEnd, top, accent);
-            segment(600, 1050, top + 14, muted);
-            segment(1050, secondEnd, top + 14, accent);
+            segment(0, 450, top, graphMuted);
+            segment(450, firstEnd, top, graphAccent);
+            segment(600, 1050, top + 14, graphMuted);
+            segment(1050, secondEnd, top + 14, graphAccent);
         };
         drawLane("No pedal", 450, 1050);
         drawLane("Assist", std::min(600.0f, 450 + hold), 1050 + hold);
         drawLane("Held pedal", 1400, 1400);
-        line("Gray: keys held     Mint: pedal sustain", 25, 13, foreground);
+        line(active ? "Gray: keys held     Mint: pedal sustain" : "Keys held and pedal sustain", 25, 13, graphText);
 
         return;
     }
@@ -214,8 +227,8 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     if (family == InstrumentFamily::strings || family == InstrumentFamily::winds)
     {
         const bool strings = family == InstrumentFamily::strings;
-        line(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato", 22, 16, foreground);
-        line("Velocity change from 80   /   Note lengths below", 19, 13, muted);
+        line(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato", 22, 16, graphText);
+        line("Velocity change from 80   /   Note lengths below", 19, 13, graphMuted);
         struct Event { int pitch, start, end; const char* label; };
         const std::array<Event, 5> notes = strings
             ? std::array<Event, 5>{{{60,0,140,"Start"}, {62,240,410,"Detached"}, {60,540,810,"Detached"},
@@ -230,7 +243,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         const float unit = (plot.getHeight() - 76.0f) / 22.0f;
         const float zero = plot.getY() + 16 + 8 * unit;
         const int noteBand = plot.getBottom() - 42;
-        g.setColour(muted);
+        g.setColour(graphMuted);
         g.drawHorizontalLine((int)zero, x(0)-9, x(notes.back().end));
         for (size_t i = 0; i < notes.size(); ++i)
         {
@@ -241,20 +254,20 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
             if (i && notes[i-1].end > n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
             const float centre = x(n.start);
             const float tip = zero - delta * unit;
-            g.setColour(delta == 0 ? muted : accent);
+            g.setColour(delta == 0 ? graphMuted : graphAccent);
             g.fillRect(centre-7, std::min(tip, zero), 14.0f, std::max(2.0f, std::abs(tip-zero)));
             g.setFont(type(15, juce::Font::bold));
             g.drawText((delta > 0 ? "+" : "") + juce::String(delta), (int)centre-20,
                        (int)(delta > 0 ? tip-16 : tip+2), 40, 15, juce::Justification::centred);
-            g.setColour(muted);
+            g.setColour(graphMuted);
             g.setFont(type(14));
             g.fillRect(centre, noteBand+static_cast<float>(i%2)*6, x(n.end)-centre, 5.0f);
             g.drawText(n.label, (int)centre-27, noteBand+13, 54, 18, juce::Justification::centred);
         }
         return;
     }
-    line("Guitar  /  Six-note strum", 26, 17, foreground);
-    line("Onset delay (ms)", 23, 13, muted);
+    line("Guitar  /  Six-note strum", 26, 17, graphText);
+    line("Onset delay (ms)", 23, 13, graphMuted);
     constexpr int rate = 48000;
     demo.beginBlock(previewSettings, rate, std::nullopt);
     constexpr int voicing[] = { 40, 47, 52, 56, 59, 64 };
@@ -277,9 +290,9 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     g.setFont(type(12));
     for (int tick = 0; tick <= maximum; tick += 7)
     {
-        g.setColour(muted.withAlpha(0.25f));
+        g.setColour(graphMuted.withAlpha(0.25f));
         g.drawHorizontalLine(juce::roundToInt(y(tick)), (float)plot.getX(), (float)plot.getRight());
-        g.setColour(muted);
+        g.setColour(graphMuted);
         g.drawText(juce::String(tick), body.getX(), juce::roundToInt(y(tick)) - 8, 22, 16, juce::Justification::centredRight);
     }
     const float step = (float)plot.getWidth() / count;
@@ -292,17 +305,17 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
             const float h = std::max(2.0f, plot.getBottom() - y(value));
             g.fillRect(left, plot.getBottom() - h, step * 0.30f, h);
         };
-        bar(x - step * 0.32f, 0, muted);
-        bar(x + step * 0.02f, values[i], accent);
-        g.setColour(foreground);
+        bar(x - step * 0.32f, 0, graphMuted);
+        bar(x + step * 0.02f, values[i], graphAccent);
+        g.setColour(graphText);
         g.drawText(juce::MidiMessage::getMidiNoteName(voicing[i], true, true, 4),
                    juce::roundToInt(x) - 20, labels.getY(), 40, 20, juce::Justification::centred);
     }
-    g.setColour(muted);
+    g.setColour(graphMuted);
     g.drawText("Original MIDI", legend.removeFromLeft(95), juce::Justification::centredLeft);
-    g.setColour(accent);
-    g.drawText(previewSettings.strength > 0 ? "Shaped  /  " + juce::String(previewSettings.strength) + "%"
-                                       : "Shaped  /  Off", legend, juce::Justification::centredLeft);
+    g.setColour(graphAccent);
+    g.drawText(previewSettings.strength > 0 ? "Auto feel  /  " + juce::String(previewSettings.strength) + "%"
+                                       : "Auto feel  /  Off", legend, juce::Justification::centredLeft);
 }
 
 juce::Rectangle<float> SoundFontEditor::envelopePlot() const
