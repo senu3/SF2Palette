@@ -141,9 +141,17 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     if (envelopeTab.getToggleState())
         paintEnvelope(graphics);
     else
-        paintPreview(graphics, { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, 195 });
+        paintPreview(graphics, previewBounds());
+    auto controls = previewBounds().withY(previewBounds().getBottom() + 8).withHeight(112);
     graphics.setColour(panel);
+    graphics.fillRoundedRectangle(controls.toFloat(), 8.0f);
     graphics.drawHorizontalLine(getHeight() - 44, 24.0f, static_cast<float>(getWidth() - 24));
+}
+
+juce::Rectangle<int> SoundFontEditor::previewBounds() const
+{
+    // Reserve the knob row and footer below both graph views.
+    return { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, getHeight() - 264 };
 }
 
 void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
@@ -176,22 +184,23 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         line("Piano  /  Pedal comparison", 26, 17, foreground);
         line("C major to F major   /   Same touch and timing", 22, 13, muted);
         const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
+        const int laneHeight = (body.getHeight() - 25) / 3;
         const auto drawLane = [&](const char* name, float firstEnd, float secondEnd)
         {
-            auto lane = body.removeFromTop(std::min(23, body.getHeight()));
+            auto lane = body.removeFromTop(laneHeight);
             g.setColour(foreground);
             g.drawText(name, lane.removeFromLeft(82), juce::Justification::centredLeft);
             const auto segment = [&](float start, float end, float y, juce::Colour colour)
             {
                 g.setColour(colour);
                 const float scale = lane.getWidth() / 1400.0f;
-                g.fillRect(lane.getX() + start * scale, y, (end - start) * scale, 8.0f);
+                g.fillRect(lane.getX() + start * scale, y, (end - start) * scale, 12.0f);
             };
-            const float top = static_cast<float>(lane.getCentreY() - 9);
+            const float top = static_cast<float>(lane.getCentreY() - 13);
             segment(0, 450, top, muted);
             segment(450, firstEnd, top, accent);
-            segment(600, 1050, top + 10, muted);
-            segment(1050, secondEnd, top + 10, accent);
+            segment(600, 1050, top + 14, muted);
+            segment(1050, secondEnd, top + 14, accent);
         };
         drawLane("No pedal", 450, 1050);
         drawLane("Assist", std::min(600.0f, 450 + hold), 1050 + hold);
@@ -212,13 +221,15 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
             ? std::array<Event, 5>{{{60,0,140,"Start"}, {62,240,410,"Detached"}, {60,540,810,"Detached"},
                                     {62,780,1040,"Legato"}, {74,1020,1200,"Leap"}}}
             : std::array<Event, 5>{{{60,0,230,"Start"}, {62,220,450,"Legato"}, {64,440,670,"Legato"},
-                                    {72,660,810,"Leap"}, {67,1190,1330,"Rest"}}};
+                                    {72,660,810,"Leap"}, {67,1190,1330,"After rest"}}};
         // Use milliseconds as sample offsets for this isolated 1 kHz simulation.
         demo.beginBlock(previewSettings, 1000, std::nullopt);
         auto plot = body.reduced(4, 0);
         const float scale = (plot.getWidth() - 38.0f) / notes.back().end;
         const auto x = [&](int time) { return plot.getX() + 19 + time * scale; };
-        const float zero = plot.getY() + 34.0f;
+        const float unit = (plot.getHeight() - 76.0f) / 22.0f;
+        const float zero = plot.getY() + 16 + 8 * unit;
+        const int noteBand = plot.getBottom() - 42;
         g.setColour(muted);
         g.drawHorizontalLine((int)zero, x(0)-9, x(notes.back().end));
         for (size_t i = 0; i < notes.size(); ++i)
@@ -229,14 +240,16 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
             const int delta = demo.noteOn(n.start, 0, n.pitch, 80)->velocity - 80;
             if (i && notes[i-1].end > n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
             const float centre = x(n.start);
-            const float tip = zero - delta * 2.1f;
+            const float tip = zero - delta * unit;
             g.setColour(delta == 0 ? muted : accent);
-            g.fillRect(centre-5, std::min(tip, zero), 10.0f, std::max(2.0f, std::abs(tip-zero)));
+            g.fillRect(centre-7, std::min(tip, zero), 14.0f, std::max(2.0f, std::abs(tip-zero)));
+            g.setFont(type(15, juce::Font::bold));
             g.drawText((delta > 0 ? "+" : "") + juce::String(delta), (int)centre-20,
                        (int)(delta > 0 ? tip-16 : tip+2), 40, 15, juce::Justification::centred);
             g.setColour(muted);
-            g.fillRect(centre, zero+48+static_cast<float>(i%2)*5, x(n.end)-centre, 4.0f);
-            g.drawText(n.label, (int)centre-27, (int)zero+60, 54, 18, juce::Justification::centred);
+            g.setFont(type(14));
+            g.fillRect(centre, noteBand+static_cast<float>(i%2)*6, x(n.end)-centre, 5.0f);
+            g.drawText(n.label, (int)centre-27, noteBand+13, 54, 18, juce::Justification::centred);
         }
         return;
     }
@@ -294,7 +307,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
 
 juce::Rectangle<float> SoundFontEditor::envelopePlot() const
 {
-    return { getWidth() * 0.5f + 22, 150, getWidth() * 0.5f - 70, 86 };
+    return previewBounds().withTrimmedTop(58).withTrimmedBottom(51).reduced(22, 0).toFloat();
 }
 
 std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints() const
@@ -313,7 +326,7 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
 {
     const auto r = envelopePlot();
     g.setColour(panel);
-    g.fillRoundedRectangle(getWidth()*0.5f, 92, getWidth()*0.5f-24, 195, 9);
+    g.fillRoundedRectangle(previewBounds().toFloat(), 9);
     g.setColour(foreground);
     g.setFont(type(17));
     g.drawText("Volume envelope", (int)r.getX(), 104, 200, 28, juce::Justification::centredLeft);
@@ -343,7 +356,7 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
     g.setColour(muted);
     g.drawText("Relative to preset   A " + juce::String(s.attack) + "%   D " + juce::String(s.decay)
         + "%   S " + juce::String(s.sustain) + "%   R " + juce::String(s.release) + "%",
-        (int)r.getX(), 260, (int)r.getWidth(), 20, juce::Justification::centredLeft);
+        (int)r.getX(), previewBounds().getBottom() - 27, (int)r.getWidth(), 20, juce::Justification::centredLeft);
 }
 
 void SoundFontEditor::mouseDown(const juce::MouseEvent& e)
@@ -393,7 +406,7 @@ void SoundFontEditor::resized()
     const auto width = getWidth() / 2;
     envelopeTab.setBounds(getWidth() - 93, 105, 52, 27);
     previewSource.setBounds(getWidth() - 240, 105, 142, 27);
-    loadState.setBounds(width - 176, 30, 152, 25);
+    loadState.setBounds(getWidth() - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
     preset.setBounds(40, 215, width - 80, 24);
@@ -409,16 +422,16 @@ void SoundFontEditor::resized()
         y += 32;
     }
     search.setBounds(24, y, width - 48, 32);
-    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - 123);
+    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - (status.error.isEmpty() ? 92 : 123));
     const int cell = (getWidth() - width - 24) / 4;
     for (int i = 0; i < 4; ++i)
     {
-        knobLabels[i].setBounds(width + i * cell, 306, cell, 22);
-        knobs[i].setBounds(width + i * cell, 330, cell, 84);
+        knobLabels[i].setBounds(width + i * cell, previewBounds().getBottom() + 12, cell, 22);
+        knobs[i].setBounds(width + i * cell, previewBounds().getBottom() + 34, cell, 77);
     }
     message.setBounds(25, getHeight() - 80, width - 50, 32);
     connection.setBounds(25, getHeight() - 38, width - 145, 28);
-    copyIdButton.setBounds(width - 110, getHeight() - 36, 86, 26);
+    copyIdButton.setBounds(getWidth() - 110, getHeight() - 36, 86, 26);
 }
 
 void SoundFontEditor::browse()
@@ -479,6 +492,8 @@ void SoundFontEditor::refresh()
     else
         syncSelectedRow();
     message.setText(status.error, juce::dontSendNotification);
+    message.setVisible(status.error.isNotEmpty());
+    resized();
     const auto state = status.loading ? "Loading..."
         : status.error.isNotEmpty() ? "Load failed"
         : status.fileName.isNotEmpty() ? "Ready" : "Waiting for file";

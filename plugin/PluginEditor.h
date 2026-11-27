@@ -17,6 +17,7 @@ private:
     void paintListBoxItem(int row, juce::Graphics& graphics, int width, int height, bool selected) override;
     void selectedRowsChanged(int row) override;
     void browse();
+    juce::Rectangle<int> previewBounds() const;
     void paintPreview(juce::Graphics&, juce::Rectangle<int>);
     juce::ComboBox previewSource;
     juce::TextButton envelopeTab { "ADSR" };
