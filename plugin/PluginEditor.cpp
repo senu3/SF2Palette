@@ -147,6 +147,7 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
+    graphics.drawText(envelopeTab.getToggleState() ? "Volume envelope" : previewSettings.strength > 0 ? "Auto feel preview" : "Auto feel preview  /  Off", getWidth() / 2 + 1, 92, 180, 20, juce::Justification::centredLeft);
     if (envelopeTab.getToggleState())
         paintEnvelope(graphics);
     else
@@ -160,7 +161,7 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
 juce::Rectangle<int> SoundFontEditor::previewBounds() const
 {
     // Reserve the knob row and footer below both graph views.
-    return { getWidth() / 2, 92, getWidth() - getWidth() / 2 - 24, getHeight() - 264 };
+    return { getWidth() / 2, 118, getWidth() - getWidth() / 2 - 24, getHeight() - 290 };
 }
 
 void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
@@ -178,7 +179,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     const auto graphText = active ? foreground : juce::Colour::greyLevel(0.70f);
     const auto graphMuted = active ? muted : juce::Colour::greyLevel(0.58f);
     const auto graphAccent = active ? accent : juce::Colour::greyLevel(0.48f);
-    line(active ? "Auto feel preview" : "Auto feel preview  /  Off", 28, 18, foreground);
+
     body.removeFromTop(2);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     const auto index = previewSource.getSelectedId();
@@ -320,7 +321,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
 
 juce::Rectangle<float> SoundFontEditor::envelopePlot() const
 {
-    return previewBounds().withTrimmedTop(58).withTrimmedBottom(51).reduced(22, 0).toFloat();
+    return previewBounds().withTrimmedTop(32).withTrimmedBottom(51).reduced(22, 0).toFloat();
 }
 
 std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints() const
@@ -342,7 +343,7 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
     g.fillRoundedRectangle(previewBounds().toFloat(), 9);
     g.setColour(foreground);
     g.setFont(type(17));
-    g.drawText("Volume envelope", (int)r.getX(), 104, 200, 28, juce::Justification::centredLeft);
+
     if (!status.presets)
     {
         g.drawText("Select a preset to edit its envelope.", r.toNearestInt(), juce::Justification::centred);
@@ -417,8 +418,8 @@ void SoundFontEditor::mouseDoubleClick(const juce::MouseEvent&)
 void SoundFontEditor::resized()
 {
     const auto width = getWidth() / 2;
-    envelopeTab.setBounds(getWidth() - 93, 105, 52, 27);
-    previewSource.setBounds(getWidth() - 240, 105, 142, 27);
+    envelopeTab.setBounds(getWidth() - 76, 89, 52, 25);
+    previewSource.setBounds(getWidth() - 223, 89, 142, 25);
     loadState.setBounds(getWidth() - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
