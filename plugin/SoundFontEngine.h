@@ -47,6 +47,7 @@ private:
     int lastBrightness = 0, lastRelease = 0;
     float outputGain = 1.0f;
     int holdSamples = 0;
+    InstrumentFamily detectedFamily = InstrumentFamily::other;
     void releasePedal(int channel);
     void handleMidi(const juce::MidiMessageMetadata& event, int sample);
     void analyseChords(juce::MidiBufferIterator cursor, juce::MidiBufferIterator end, int sample);

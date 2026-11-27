@@ -19,7 +19,7 @@ private:
     void browse();
     juce::Rectangle<int> previewBounds() const;
     void paintPreview(juce::Graphics&, juce::Rectangle<int>);
-    juce::ComboBox previewSource;
+    juce::ComboBox feelProfile;
     juce::TextButton envelopeTab { "ADSR" };
     juce::Rectangle<float> envelopePlot() const;
     std::array<juce::Point<float>, 4> envelopePoints() const;

@@ -28,7 +28,7 @@ uint64_t packPerformance(PerformanceSettings settings)
         | ((juce::jlimit(-24, 12, settings.volumeDb) + 24) << 24)
         | (uint64_t(juce::jlimit(-100, 100, settings.attack) + 100) << 32)
         | (uint64_t(juce::jlimit(-100, 100, settings.decay) + 100) << 40)
-        | (uint64_t(juce::jlimit(-100, 100, settings.sustain) + 100) << 48);
+        | (uint64_t(juce::jlimit(-100, 100, settings.sustain) + 100) << 48) | (uint64_t(settings.profile) << 56);
 }
 }
 
@@ -179,7 +179,7 @@ PerformanceSettings SoundFontProcessor::getPerformanceSettings() const
 {
     const auto options = performanceOptions.load(std::memory_order_relaxed);
     const auto byte = [options](int shift) { return static_cast<int>((options >> shift) & 255); };
-    return { byte(0), byte(8)-100, byte(16)-100, byte(24)-24, byte(32)-100, byte(40)-100, byte(48)-100 };
+    return { byte(0), byte(8)-100, byte(16)-100, byte(24)-24, byte(32)-100, byte(40)-100, byte(48)-100, byte(56) };
 }
 
 void SoundFontProcessor::recallPresetSettings(const juce::String& path)
@@ -206,7 +206,7 @@ void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings, ui
             return;
         settings.strength = current.strength;
         const auto key = std::make_pair(savedPath, status.presetKey());
-        if (settings.brightness || settings.release || settings.volumeDb || settings.attack || settings.decay || settings.sustain)
+        if (settings.brightness || settings.release || settings.volumeDb || settings.attack || settings.decay || settings.sustain || settings.profile)
             presetSettings[key] = settings;
         else
             presetSettings.erase(key);
@@ -364,6 +364,7 @@ void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
             entry->setAttribute("decay", settings.decay);
             entry->setAttribute("sustain", settings.sustain);
             entry->setAttribute("volumeDb", settings.volumeDb);
+            entry->setAttribute("profile", settings.profile);
         }
         state.setAttribute("soundFontPath", savedPath);
         if (savedPreset)
@@ -410,7 +411,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
             juce::jlimit(-24, 12, entry->getIntAttribute("volumeDb")),
             juce::jlimit(-100, 100, entry->getIntAttribute("attack")),
             juce::jlimit(-100, 100, entry->getIntAttribute("decay")),
-            juce::jlimit(-100, 100, entry->getIntAttribute("sustain")) };
+            juce::jlimit(-100, 100, entry->getIntAttribute("sustain")), juce::jlimit(0, 5, entry->getIntAttribute("profile")) };
     }
 
     std::unique_lock lock(controlMutex);

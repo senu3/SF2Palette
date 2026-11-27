@@ -20,6 +20,11 @@ struct PerformanceSettings
     int strength = 0;
     int brightness = 0, release = 0, volumeDb = 0;
     int attack = 0, decay = 0, sustain = 0;
+    int profile = 0; // Auto, then InstrumentFamily + 1.
+    InstrumentFamily familyFor(InstrumentFamily detected) const
+    {
+        return profile == 0 ? detected : static_cast<InstrumentFamily>(profile - 1);
+    }
 };
 
 inline int pianoHoldSamples(double rate, PerformanceSettings settings)

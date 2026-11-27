@@ -113,13 +113,19 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(presetList);
 
     envelopeTab.setClickingTogglesState(true);
-    envelopeTab.onClick = [this] { previewSource.setVisible(!envelopeTab.getToggleState()); repaint(); };
+    envelopeTab.onClick = [this] { feelProfile.setVisible(!envelopeTab.getToggleState()); repaint(); };
     addAndMakeVisible(envelopeTab);
-    previewSource.addItemList({ "Selected preset", "Piano", "Strings", "Winds", "Guitar" }, 1);
-    previewSource.setSelectedId(1);
-    previewSource.setTitle("Preview instrument");
-    previewSource.onChange = [this] { repaint(); };
-    addAndMakeVisible(previewSource);
+    feelProfile.addItemList({ "Feel: Auto", "Feel: None", "Feel: Piano", "Feel: Strings", "Feel: Winds", "Feel: Guitar" }, 1);
+    feelProfile.setTitle("Auto feel for this preset");
+    feelProfile.setTooltip("Applies to playback and is saved for this preset.");
+    feelProfile.onChange = [this]
+    {
+        auto settings = instrument.getPerformanceSettings();
+        settings.profile = feelProfile.getSelectedId() - 1;
+        instrument.setPerformanceSettings(settings, status.selection, false);
+        syncPerformanceControls();
+    };
+    addAndMakeVisible(feelProfile);
     setResizable(true, true);
     setResizeLimits(860, 510, 1400, 880);
     setSize(980, 568);
@@ -190,14 +196,10 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     };
     body.removeFromTop(2);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
-    const auto index = previewSource.getSelectedId();
-    constexpr InstrumentFamily families[] = { InstrumentFamily::piano, InstrumentFamily::strings,
-                                               InstrumentFamily::winds, InstrumentFamily::guitar };
-    const auto family = index >= 2 && index <= 5 ? families[index - 2]
-                       : selected ? selected->family : InstrumentFamily::other;
+    const auto family = selected ? previewSettings.familyFor(selected->family) : InstrumentFamily::other;
     if (family == InstrumentFamily::other)
     {
-        line(selected ? "This preset uses the original MIDI." : "Choose an instrument above to preview Auto feel.",
+        line(selected ? "This preset uses the original MIDI." : "Load a SoundFont to preview Auto feel.",
              40, 15, graphMuted);
         return;
     }
@@ -420,7 +422,7 @@ void SoundFontEditor::resized()
 {
     const auto width = getWidth() / 2;
     envelopeTab.setBounds(getWidth() - 76, 89, 52, 25);
-    previewSource.setBounds(getWidth() - 223, 89, 142, 25);
+    feelProfile.setBounds(getWidth() - 223, 89, 142, 25);
     loadState.setBounds(getWidth() - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
@@ -477,7 +479,8 @@ void SoundFontEditor::timerCallback()
 void SoundFontEditor::syncPerformanceControls()
 {
     const auto settings = instrument.getPerformanceSettings();
-    if (settings.strength != previewSettings.strength || settings.attack != previewSettings.attack
+    feelProfile.setSelectedId(settings.profile + 1, juce::dontSendNotification);
+    if (settings.profile != previewSettings.profile || settings.strength != previewSettings.strength || settings.attack != previewSettings.attack
         || settings.decay != previewSettings.decay || settings.sustain != previewSettings.sustain
         || settings.release != previewSettings.release)
         repaint();
@@ -492,6 +495,7 @@ void SoundFontEditor::refresh()
     const auto oldPresets = status.presets;
     status = instrument.getSoundFontStatus();
     browseButton.setButtonText(status.needsLocate ? "Locate..." : "Browse...");
+    feelProfile.setEnabled(status.presets && !status.loading);
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     preset.setText(selected ? selected->name : "-", juce::dontSendNotification);

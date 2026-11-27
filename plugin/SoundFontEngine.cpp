@@ -259,7 +259,7 @@ bool SoundFontEngine::selectPreset(uint32_t key)
     }
     for (int channel = 0; channel < 16; ++channel)
         releasePedal(channel);
-    activeFamily = entry->family;
+    detectedFamily = activeFamily = entry->family;
     selectedKey = key;
     performance.setFamily(entry->family);
     return true;
@@ -291,6 +291,13 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
             synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVSUSTAIN, -settings.sustain * 2.4f);
             synth->fluid_synth_set_gen(synth->handle, ch, GEN_VOLENVRELEASE, settings.release * 24.0f);
         }
+    const auto family = settings.familyFor(detectedFamily);
+    if (activeFamily != family)
+    {
+        for (int ch = 0; ch < 16; ++ch) releasePedal(ch);
+        activeFamily = family;
+        performance.setFamily(family);
+    }
         lastBrightness = settings.brightness;
         lastRelease = settings.release;
         lastAttack = settings.attack;
