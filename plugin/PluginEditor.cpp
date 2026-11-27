@@ -138,11 +138,10 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
 
     graphics.setColour(foreground);
     graphics.setFont(type(25.0f, juce::Font::bold));
-    graphics.drawText("SoundFont MCP", 24, 19, width, 34, juce::Justification::centredLeft);
+    graphics.drawText("SoundFont MCP", 24, 26, width, 34, juce::Justification::centredLeft);
 
     graphics.setColour(muted);
     graphics.setFont(type(13.0f));
-    graphics.drawText("VST3 Instrument", 25, 53, width, 20, juce::Justification::centredLeft);
     graphics.drawText("SoundFont", 25, 92, width, 20, juce::Justification::centredLeft);
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
@@ -180,6 +179,15 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     const auto graphMuted = active ? muted : juce::Colour::greyLevel(0.58f);
     const auto graphAccent = active ? accent : juce::Colour::greyLevel(0.48f);
 
+    auto drawKey = [&](juce::Rectangle<int>& row, juce::String label, juce::Colour colour, int width)
+    {
+        auto item = row.removeFromLeft(width);
+        g.setColour(colour);
+        g.fillRect(item.getX(), item.getCentreY() - 3, 12, 6);
+        g.setColour(graphText);
+        g.setFont(type(14));
+        g.drawText(label, item.withTrimmedLeft(18), juce::Justification::centredLeft);
+    };
     body.removeFromTop(2);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     const auto index = previewSource.getSelectedId();
@@ -196,7 +204,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     if (family == InstrumentFamily::piano)
     {
         line("Piano  /  Pedal comparison", 26, 17, graphText);
-        line("C major to F major   /   Same touch and timing", 22, 13, graphMuted);
+        line("C major to F major", 22, 13, graphMuted);
         const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
         const int laneHeight = (body.getHeight() - 25) / 3;
         const auto drawLane = [&](const char* name, float firstEnd, float secondEnd)
@@ -219,7 +227,8 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         drawLane("No pedal", 450, 1050);
         drawLane("Assist", std::min(600.0f, 450 + hold), 1050 + hold);
         drawLane("Held pedal", 1400, 1400);
-        line(active ? "Gray: keys held     Mint: pedal sustain" : "Keys held and pedal sustain", 25, 13, graphText);
+        drawKey(body, "Keys held", graphMuted, 102);
+        drawKey(body, "Pedal sustain", graphAccent, 124);
 
         return;
     }
@@ -229,7 +238,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     {
         const bool strings = family == InstrumentFamily::strings;
         line(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato", 22, 16, graphText);
-        line("Velocity change from 80   /   Note lengths below", 19, 13, graphMuted);
+        line("Velocity change  /  Input 80", 19, 13, graphMuted);
         struct Event { int pitch, start, end; const char* label; };
         const std::array<Event, 5> notes = strings
             ? std::array<Event, 5>{{{60,0,140,"Start"}, {62,240,410,"Detached"}, {60,540,810,"Detached"},
@@ -312,11 +321,8 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         g.drawText(juce::MidiMessage::getMidiNoteName(voicing[i], true, true, 4),
                    juce::roundToInt(x) - 20, labels.getY(), 40, 20, juce::Justification::centred);
     }
-    g.setColour(graphMuted);
-    g.drawText("Original MIDI", legend.removeFromLeft(95), juce::Justification::centredLeft);
-    g.setColour(graphAccent);
-    g.drawText(previewSettings.strength > 0 ? "Auto feel  /  " + juce::String(previewSettings.strength) + "%"
-                                       : "Auto feel  /  Off", legend, juce::Justification::centredLeft);
+    drawKey(legend, "Original MIDI", graphMuted, 112);
+    drawKey(legend, "Auto feel", graphAccent, 96);
 }
 
 juce::Rectangle<float> SoundFontEditor::envelopePlot() const
