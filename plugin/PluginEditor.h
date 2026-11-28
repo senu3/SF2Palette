@@ -33,6 +33,8 @@ private:
     std::array<juce::Point<float>, 4> envelopePoints() const;
     void paintEnvelope(juce::Graphics&);
     void mouseDown(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void envelopeGesture(bool starting);
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
     int draggedPoint = -1;

@@ -43,6 +43,7 @@ public:
     juce::String getInstanceId() const;
     juce::String getConnectionStatus() const;
     PerformanceSettings getPerformanceSettings() const;
+    void parameterGesture(int index, bool starting);
     void setPerformanceSettings(PerformanceSettings settings, uint64_t selection, bool strengthOnly);
 
     const juce::String getName() const override { return JucePlugin_Name; }
@@ -67,6 +68,11 @@ public:
     void setStateInformation(const void* data, int length) override;
 
 private:
+    struct HostParameter;
+    std::array<HostParameter*, 7> hostParameters {};
+    std::atomic<bool> transportPlaying { false };
+    PerformanceSettings savedSettings() const;
+    void publishSettings(PerformanceSettings settings, bool recall);
     void loadOnWorker();
     void scheduleLoad();
     void recallPresetSettings(const juce::String& path);

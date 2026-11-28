@@ -110,13 +110,16 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         }
         knob.setDoubleClickReturnValue(true, 0);
         knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
+        knob.onDragStart = [this, i] { instrument.parameterGesture((int)i, true); };
+        knob.onDragEnd = [this, i] { instrument.parameterGesture((int)i, false); };
         knob.onValueChange = [this, i]
         {
             auto settings = instrument.getPerformanceSettings();
-            settings.strength = (int)knobs[0].getValue();
-            settings.brightness = (int)knobs[1].getValue();
-            settings.release = (int)knobs[2].getValue();
-            settings.volumeDb = (int)knobs[3].getValue();
+            const int value = static_cast<int>(knobs[i].getValue());
+            if (i == 0) settings.strength = value;
+            if (i == 1) settings.brightness = value;
+            if (i == 2) settings.release = value;
+            if (i == 3) settings.volumeDb = value;
             instrument.setPerformanceSettings(settings, status.selection, i == 0);
             syncPerformanceControls();
         };
@@ -433,6 +436,21 @@ void SoundFontEditor::mouseDown(const juce::MouseEvent& e)
         if (distance < nearest) { nearest = distance; draggedPoint = i; }
     }
     draggedSelection = status.selection;
+    envelopeGesture(true);
+}
+
+void SoundFontEditor::envelopeGesture(bool starting)
+{
+    if (draggedPoint == 0) instrument.parameterGesture(4, starting);
+    if (draggedPoint == 1) instrument.parameterGesture(5, starting);
+    if (draggedPoint == 1 || draggedPoint == 2) instrument.parameterGesture(6, starting);
+    if (draggedPoint == 3) instrument.parameterGesture(2, starting);
+}
+
+void SoundFontEditor::mouseUp(const juce::MouseEvent&)
+{
+    envelopeGesture(false);
+    draggedPoint = -1;
 }
 
 void SoundFontEditor::mouseDrag(const juce::MouseEvent& e)
