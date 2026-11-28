@@ -1,0 +1,29 @@
+SF2Palette third-party notices
+
+This notice accompanies the Windows x64 release build. SF2Palette is under
+GNU AGPL version 3 only. JUCE 8.0.12 is used under its GNU AGPLv3 option.
+JUCE modules are copyright Raw Material Software Limited.
+See LICENSE and LICENSES/JUCE-LICENSE.md.
+
+JUCE embeds the Steinberg VST3 SDK under the MIT license. The accompanying
+MIT text includes Steinberg's copyright and permission notice.
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+This software is based in part on the work of the Independent JPEG Group.
+JUCE's bundled libpng, zlib, HarfBuzz and SheenBidi notices are in LICENSES.
+SheenBidi is copyright (C) 2014-2025 Muhammad Tayyab Akram.
+
+The plug-in dynamically loads FluidSynth 2.6.3 (LGPL-2.1-or-later).
+FluidSynth is copyright (C) 2000-2026 Peter Hanappe and others.
+FluidSynth links dynamically to libsndfile 1.2.2 (LGPL-2.1-or-later).
+The FluidSynth build uses GCEM at 012ae73c6d0a2cb09ffe86475f5c6fba3926e200
+(Apache-2.0). libsndfile contains Ogg 1.3.6, Vorbis 1.3.7, libFLAC 1.5.0
+and Opus 1.5.2 under their respective BSD-style licenses.
+See LICENSES for the original notices and license texts.
+
+The plug-in and runtime code from the exact build are provided in the
+accompanying corresponding-source archive, with the build instructions,
+compiler options and upstream archive checksums. See CORRESPONDING-SOURCE.txt
+in the binary archive for access and DLL replacement instructions.
+
+The separately installed MCP server and its Python dependencies are
+documented in docs/AI_AGENT_GUIDE.md in the corresponding-source archive.

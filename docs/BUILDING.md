@@ -1,4 +1,6 @@
-# SoundFont MCP のビルド
+# SF2Palette のビルド
+
+公開バイナリを再現する場合は [Windows x64 配布用ビルド](RELEASING.md) を使う。
 
 ## 開発環境
 
@@ -15,7 +17,7 @@ cmake -S . -B build/ninja -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/ninja --target SoundFontMCP_VST3
 ```
 
-生成先は `build/ninja/SoundFontMCP_artefacts/Release/VST3/SoundFont MCP.vst3`。FluidSynth の DLL もこのフォルダーに入る。DAW への導入は [README のインストール手順](../README.md#インストール) を参照。
+生成先は `build/ninja/SoundFontMCP_artefacts/Release/VST3/SF2Palette.vst3`。FluidSynth の DLL もこのフォルダーに入る。DAW への導入は [README のインストール手順](../README.md#インストール) を参照。
 
 ## テスト
 

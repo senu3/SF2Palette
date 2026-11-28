@@ -1,0 +1,59 @@
+[
+  {
+    "name": "JUCE",
+    "file": "juce.zip",
+    "directory": "JUCE-8.0.12",
+    "sha256": "91ceb4b54f9cc763884f6285fcfee4372fbe72d33061a339255cee2957e34ad8",
+    "url": "https://codeload.github.com/juce-framework/JUCE/zip/refs/tags/8.0.12"
+  },
+  {
+    "name": "FluidSynth",
+    "file": "fluidsynth-2.6.3.zip",
+    "directory": "fluidsynth-2.6.3",
+    "sha256": "1f6ce2b2d5a60ad8eeb3a5e1640fde6e90d0c29086fbdcbda805a238019dc346",
+    "redistributedSha256": "3c4e3b1fd5e98d4f466e2b85050fda74201859ff012a046a14b2289c69623f9b",
+    "url": "https://codeload.github.com/FluidSynth/fluidsynth/zip/refs/tags/v2.6.3"
+  },
+  {
+    "name": "GCEM",
+    "file": "gcem.zip",
+    "directory": "gcem-012ae73c6d0a2cb09ffe86475f5c6fba3926e200",
+    "sha256": "28159274c54e9640354852e172d10d88eb159f4e7f2fea42edbcd20105ed3526",
+    "url": "https://codeload.github.com/kthohr/gcem/zip/012ae73c6d0a2cb09ffe86475f5c6fba3926e200"
+  },
+  {
+    "name": "Ogg",
+    "file": "libogg-1.3.6.zip",
+    "directory": "ogg-1.3.6",
+    "sha256": "71899c3d546e466d969794c93b6fa439cf1b19b9c6d80526b2a54bdf0e0cbedc",
+    "url": "https://codeload.github.com/xiph/ogg/zip/refs/tags/v1.3.6"
+  },
+  {
+    "name": "Vorbis",
+    "file": "libvorbis-1.3.7.zip",
+    "directory": "vorbis-1.3.7",
+    "sha256": "0580e02b3a3e566fb2178c5536d7e47e04ea2e90ac47c742d152afc32324bef4",
+    "url": "https://codeload.github.com/xiph/vorbis/zip/refs/tags/v1.3.7"
+  },
+  {
+    "name": "FLAC",
+    "file": "flac-1.5.0.zip",
+    "directory": "flac-1.5.0",
+    "sha256": "dc14b44202860c4eea88ee96dcbab17f31d25d906aab9f40784a00fcd40501cf",
+    "url": "https://codeload.github.com/xiph/flac/zip/refs/tags/1.5.0"
+  },
+  {
+    "name": "Opus",
+    "file": "opus-1.5.2.zip",
+    "directory": "opus-1.5.2",
+    "sha256": "c26f6200778c844cf5211f0d2dbaafadce3f20e9e8efe7495e01aaa9987c5b13",
+    "url": "https://codeload.github.com/xiph/opus/zip/refs/tags/v1.5.2"
+  },
+  {
+    "name": "libsndfile",
+    "file": "libsndfile-1.2.2.zip",
+    "directory": "libsndfile-1.2.2",
+    "sha256": "14899cc522be3442df041ba74d6477bd91619a9be508e5097176e054d0b7ed5c",
+    "url": "https://codeload.github.com/libsndfile/libsndfile/zip/refs/tags/1.2.2"
+  }
+]
