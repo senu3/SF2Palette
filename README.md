@@ -1,16 +1,15 @@
-# SoundFont MCP
+# SF2Palette
 
-SoundFont MCP は SoundFont（SF2 / SF3）を読み込んで MIDI で演奏できるオープンソースの VST3 音源。JUCE で開発している。
+SF2Palette は SoundFont（SF2 / SF3）を読み込んで MIDI で演奏できるオープンソースの VST3 音源です。
 
 ## 主な機能
 
-- SoundFont に収録された音色を名前や Bank / Program で検索し、試聴できる。
-- 音色ごとに明るさ、音量、エンベロープを調整できる。SoundFont のパスと音色設定は DAW のプロジェクトに保存される。
-- 演奏補正はピアノのペダル補助などを再生時に加える。初期値はオフで、有効にしても元の MIDI データはそのまま残る。
+- SoundFont に収録された音色を検索
+- ADSRエンベロープの調整
+- ピアノ・弦楽器・管楽器・ギターの自動演奏補正機能つき
 
-## 動作環境
+MCPサーバーを公開しているため、AIエージェントに操作を任せられます。
 
-Windows x64 と VST3 音源を読み込める DAW が必要。演奏に使う SoundFont（`.sf2` または `.sf3`）は別途用意する。
 
 ## ダウンロード
 
@@ -18,23 +17,16 @@ Windows x64 と VST3 音源を読み込める DAW が必要。演奏に使う So
 
 ## インストール
 
-1. 配布 ZIP を展開する。
-2. `SoundFont MCP.vst3` フォルダーを丸ごと `C:\Program Files\Common Files\VST3` にコピーする。
-3. DAW で VST プラグインを再スキャンする。
+配布 ZIP を展開して、`SF2Palette.vst3` フォルダーを丸ごと `C:\Program Files\Common Files\VST3` にコピーしてください。
 
-## REAPER で音を鳴らす
-
-1. MIDI アイテムのあるトラックの FX 一覧で「SoundFont MCP」を検索し、VST3i を追加する。
-2. プラグインの「Browse...」で SoundFont を開く。
-3. 音色の一覧が表示されたら MIDI アイテムを再生する。
-
-保存済みのプロジェクトを開いたときに SoundFont が見つからない場合は「Locate...」でファイルを選び直し、プロジェクトを保存する。
+REAPER等の主要DAWで、トラックのFX一覧から「SF2Palette」を選択してください。
 
 ## 関連文書
 
 - MCP サーバーの登録と音色の操作は [AI エージェント向け簡易説明書](docs/AI_AGENT_GUIDE.md) を参照。
 - ソースからのビルドとテストは [開発者向けビルド手順](docs/BUILDING.md) を参照。
+- 配布版に対応するソースのビルドと同梱ライセンスは [Windows x64 配布用ビルド](docs/RELEASING.md) を参照。
 
 ## ライセンス
 
-本プロジェクトは [GNU Affero General Public License v3.0 only](LICENSE) で提供する。SoundFont の利用条件は各ファイルのライセンスを参照。
+本プロジェクトは [GNU Affero General Public License v3.0 only](LICENSE) で提供します。SoundFont の利用条件は各ファイルのライセンスを参照。
