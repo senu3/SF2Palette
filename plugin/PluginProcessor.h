@@ -65,7 +65,7 @@ public:
     std::atomic<bool> autoAudition { false };
     void audition(uint64_t selection) { auditionRequest.store(selection); }
     SoundFontStatus getSoundFontStatus(PerformanceSettings* saved = nullptr, PerformanceSettings* effective = nullptr) const;
-    bool patchPerformance(uint64_t selection, const PerformancePatch& patch);
+    bool patchPerformance(uint64_t selection, const PerformancePatch& patch, bool fromEditor = false);
     bool requestAudition(uint64_t selection);
     bool requestPreset(uint32_t generation, uint32_t key);
     bool hasAppliedSelection(uint64_t selection) const;

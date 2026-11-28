@@ -24,6 +24,8 @@ struct EnvelopeAxis
 constexpr EnvelopeAxis attackAxis { 0.13f, 0.001f }, decayFromPeak { 0.22f, 0.0017f };
 constexpr EnvelopeAxis sustainAxis { 0.5f, -0.004f }, releaseFromOff { 0.17f, 0.0013f };
 constexpr float noteOffPosition = 0.68f;
+constexpr int profileWidth = 128;
+constexpr int panelHeaderInset = 9;
 
 int presetGroup(const SoundFontPreset& entry)
 {
@@ -156,9 +158,42 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     presetList.setColour(juce::ListBox::backgroundColourId, panel);
     addAndMakeVisible(presetList);
 
-    envelopeTab.setClickingTogglesState(true);
-    envelopeTab.onClick = [this] { feelProfile.setVisible(!envelopeTab.getToggleState()); repaint(); };
-    addAndMakeVisible(envelopeTab);
+    for (auto* tab : { &previewTab, &envelopeTab })
+    {
+        tab->setClickingTogglesState(true);
+        tab->setRadioGroupId(1);
+        tab->setColour(juce::TextButton::buttonColourId, background);
+        tab->setColour(juce::TextButton::buttonOnColourId, accent);
+        tab->setColour(juce::TextButton::textColourOffId, foreground);
+        tab->setColour(juce::TextButton::textColourOnId, background);
+        tab->onClick = [this]
+        {
+            const bool envelope = envelopeTab.getToggleState();
+            feelProfile.setVisible(!envelope);
+            resetEnvelopeButton.setVisible(envelope);
+            repaint();
+        };
+        addAndMakeVisible(*tab);
+    }
+    previewTab.setConnectedEdges(juce::Button::ConnectedOnRight);
+    envelopeTab.setConnectedEdges(juce::Button::ConnectedOnLeft);
+    previewTab.setToggleState(true, juce::dontSendNotification);
+
+    resetEnvelopeButton.setTooltip("Restore the selected SoundFont preset's volume envelope.");
+    resetEnvelopeButton.onClick = [this]
+    {
+        PerformancePatch patch;
+        for (size_t i = 0; i < patch.values.size(); ++i)
+        {
+            const auto field = performanceParameters[i].member;
+            if (field == &PerformanceSettings::attack || field == &PerformanceSettings::decay
+                || field == &PerformanceSettings::sustain || field == &PerformanceSettings::release)
+                patch.values[i] = 0;
+        }
+        instrument.patchPerformance(status.selection, patch, true);
+        syncPerformanceControls();
+    };
+    addChildComponent(resetEnvelopeButton);
     auditionButton.setClickingTogglesState(true);
     auditionButton.setToggleState(instrument.autoAudition.load(), juce::dontSendNotification);
     auditionButton.setTitle("Auto Audition");
@@ -207,9 +242,7 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.setFont(type(13.0f));
     graphics.drawText("SoundFont", 25, 92, width, 20, juce::Justification::centredLeft);
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
-    graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
-    graphics.drawText(envelopeTab.getToggleState() ? "Volume envelope" : previewSettings.strength > 0 ? "Assist preview" : "Assist preview  /  Off", getWidth() / 2 + 1, 92, 180, 20, juce::Justification::centredLeft);
     if (envelopeTab.getToggleState())
         paintEnvelope(graphics);
     else
@@ -241,6 +274,14 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     const auto graphText = active ? foreground : juce::Colour::greyLevel(0.70f);
     const auto graphMuted = active ? muted : juce::Colour::greyLevel(0.58f);
     const auto graphAccent = active ? accent : juce::Colour::greyLevel(0.48f);
+    const auto heading = [&](const char* title)
+    {
+        auto row = body.removeFromTop(26);
+        row.setRight(feelProfile.getX() - 8);
+        g.setColour(graphText);
+        g.setFont(type(17));
+        g.drawFittedText(title, row, juce::Justification::centredLeft, 1);
+    };
 
     auto drawKey = [&](juce::Rectangle<int>& row, juce::String label, juce::Colour colour, int width)
     {
@@ -256,13 +297,14 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     const auto family = selected ? previewSettings.familyFor(selected->family) : InstrumentFamily::other;
     if (family == InstrumentFamily::other)
     {
+        body.removeFromTop(26);
         line(selected ? "This preset uses the original MIDI." : "Load a SoundFont to preview Performance Assist.",
              40, 15, graphMuted);
         return;
     }
     if (family == InstrumentFamily::piano)
     {
-        line("Piano  /  Pedal comparison", 26, 17, graphText);
+        heading("Piano  /  Pedal comparison");
         line("C major to F major", 22, 13, graphMuted);
         const float hold = static_cast<float>(pianoHoldSamples(1000, previewSettings));
         const int laneHeight = (body.getHeight() - 44) / 2;
@@ -300,7 +342,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     if (family == InstrumentFamily::strings || family == InstrumentFamily::winds)
     {
         const bool strings = family == InstrumentFamily::strings;
-        line(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato", 22, 16, graphText);
+        heading(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato");
         line("Velocity change  /  Input 80", 19, 13, graphMuted);
         struct Event { int pitch, start, end; const char* label; };
         const std::array<Event, 5> notes = strings
@@ -343,7 +385,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         }
         return;
     }
-    line("Guitar  /  Six-note strum", 26, 17, graphText);
+    heading("Guitar  /  Six-note strum");
     line("Onset delay (ms)", 23, 13, graphMuted);
     constexpr int rate = 48000;
     demo.beginBlock(previewSettings, rate, std::nullopt);
@@ -381,7 +423,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
 
 juce::Rectangle<float> SoundFontEditor::envelopePlot() const
 {
-    return previewBounds().withTrimmedTop(32).withTrimmedBottom(51).reduced(22, 0).toFloat();
+    return previewBounds().withTrimmedTop(56).withTrimmedBottom(51).reduced(22, 0).toFloat();
 }
 
 std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints() const
@@ -403,6 +445,8 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
     g.fillRoundedRectangle(previewBounds().toFloat(), 9);
     g.setColour(foreground);
     g.setFont(type(17));
+    g.drawText("Volume envelope", previewBounds().reduced(14, 8).removeFromTop(26),
+               juce::Justification::centredLeft);
 
     if (!status.presets)
     {
@@ -492,8 +536,12 @@ void SoundFontEditor::mouseDoubleClick(const juce::MouseEvent&)
 void SoundFontEditor::resized()
 {
     const auto width = getWidth() / 2;
-    envelopeTab.setBounds(getWidth() - 76, 89, 52, 25);
-    feelProfile.setBounds(getWidth() - 223, 89, 142, 25);
+    const auto preview = previewBounds();
+    previewTab.setBounds(preview.getX(), preview.getY() - 33, 110, 28);
+    envelopeTab.setBounds(previewTab.getRight(), previewTab.getY(), 56, previewTab.getHeight());
+    const auto header = preview.reduced(panelHeaderInset).removeFromTop(25);
+    feelProfile.setBounds(header.withLeft(header.getRight() - profileWidth));
+    resetEnvelopeButton.setBounds(header.withLeft(header.getRight() - 66));
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
 
@@ -576,6 +624,7 @@ void SoundFontEditor::refresh()
     browseButton.setButtonText(status.loading ? "Loading..." : status.needsLocate ? "Locate..." : "Browse...");
     auditionButton.setEnabled(status.presets && !status.loading);
     feelProfile.setEnabled(status.presets && !status.loading);
+    resetEnvelopeButton.setEnabled(status.presets && !status.loading);
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
     const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
     preset.setText(selected ? selected->name : "-", juce::dontSendNotification);

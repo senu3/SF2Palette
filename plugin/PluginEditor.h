@@ -28,7 +28,8 @@ private:
         AuditionButton() : TextButton("Auto Audition") {}
         void paintButton(juce::Graphics&, bool highlighted, bool down) override;
     } auditionButton;
-    juce::TextButton envelopeTab { "ADSR" };
+    juce::TextButton previewTab { "Assist preview" }, envelopeTab { "ADSR" };
+    juce::TextButton resetEnvelopeButton { "Reset" };
     juce::Rectangle<float> envelopePlot() const;
     std::array<juce::Point<float>, 4> envelopePoints() const;
     void paintEnvelope(juce::Graphics&);

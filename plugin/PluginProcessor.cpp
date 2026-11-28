@@ -296,7 +296,7 @@ bool SoundFontProcessor::requestAudition(uint64_t selection)
     return true;
 }
 
-bool SoundFontProcessor::patchPerformance(uint64_t selection, const PerformancePatch& patch)
+bool SoundFontProcessor::patchPerformance(uint64_t selection, const PerformancePatch& patch, bool fromEditor)
 {
     std::lock_guard lock(controlMutex);
     if (status.loading || !status.presets || selection != status.selection) return false;
@@ -304,10 +304,19 @@ bool SoundFontProcessor::patchPerformance(uint64_t selection, const PerformanceP
     for (size_t i = 0; i < hostParameters.size(); ++i)
     {
         if (!patch.values[i]) continue;
-        edited.*performanceParameters[i].member = *patch.values[i];
+        const auto member = performanceParameters[i].member;
+        const int value = *patch.values[i];
         auto* parameter = hostParameters[i];
-        parameter->base.store(*patch.values[i]);
-        if (!transportPlaying.load()) parameter->incoming.store(HostParameter::idle);
+        const bool notifyHost = fromEditor && (edited.*member != value || parameter->effective() != value);
+        if (notifyHost) parameter->beginChangeGesture();
+        edited.*member = value;
+        parameter->base.store(value);
+        if (fromEditor || !transportPlaying.load()) parameter->incoming.store(HostParameter::idle);
+        if (notifyHost)
+        {
+            parameter->sendValueChangedMessageToListeners(parameter->convertTo0to1(static_cast<float>(value)));
+            parameter->endChangeGesture();
+        }
     }
     if (patch.profile) edited.profile = *patch.profile;
     rememberPresetSettings(edited);
