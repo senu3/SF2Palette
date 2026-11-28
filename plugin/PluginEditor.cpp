@@ -105,7 +105,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     {
         const auto& field = performanceParameters[i];
         auto& knob = knobs[i];
-        knob.setTitle(field.name);
+        knob.setTitle(i == 0 ? "Assist Amount" : field.name);
         knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         knob.setRange(field.minimum, field.maximum, 1);
         knob.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 72, 21);
@@ -133,7 +133,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
             syncPerformanceControls();
         };
         auto& label = knobLabels[i];
-        label.setText(field.name, juce::dontSendNotification);
+        label.setText(i == 0 ? "Assist Amount" : field.name, juce::dontSendNotification);
         label.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(knob);
         addAndMakeVisible(label);
@@ -172,8 +172,8 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         if (auditionButton.getToggleState()) instrument.audition(status.selection);
     };
     addAndMakeVisible(auditionButton);
-    feelProfile.addItemList({ "Feel: Auto", "Feel: None", "Feel: Piano", "Feel: Strings", "Feel: Winds", "Feel: Guitar" }, 1);
-    feelProfile.setTitle("Auto feel for this preset");
+    feelProfile.addItemList({ "Assist: Auto", "Assist: Off", "Assist: Piano", "Assist: Strings", "Assist: Winds", "Assist: Guitar" }, 1);
+    feelProfile.setTitle("Performance Assist type for this preset");
     feelProfile.setTooltip("Applies to playback and is saved for this preset.");
     feelProfile.onChange = [this]
     {
@@ -209,7 +209,7 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
     graphics.drawText("Preset", 25, 184, width, 20, juce::Justification::centredLeft);
     graphics.drawHorizontalLine(81, 24.0f, static_cast<float>(getWidth() - 24));
 
-    graphics.drawText(envelopeTab.getToggleState() ? "Volume envelope" : previewSettings.strength > 0 ? "Auto feel preview" : "Auto feel preview  /  Off", getWidth() / 2 + 1, 92, 180, 20, juce::Justification::centredLeft);
+    graphics.drawText(envelopeTab.getToggleState() ? "Volume envelope" : previewSettings.strength > 0 ? "Assist preview" : "Assist preview  /  Off", getWidth() / 2 + 1, 92, 180, 20, juce::Justification::centredLeft);
     if (envelopeTab.getToggleState())
         paintEnvelope(graphics);
     else
@@ -256,7 +256,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     const auto family = selected ? previewSettings.familyFor(selected->family) : InstrumentFamily::other;
     if (family == InstrumentFamily::other)
     {
-        line(selected ? "This preset uses the original MIDI." : "Load a SoundFont to preview Auto feel.",
+        line(selected ? "This preset uses the original MIDI." : "Load a SoundFont to preview Performance Assist.",
              40, 15, graphMuted);
         return;
     }
