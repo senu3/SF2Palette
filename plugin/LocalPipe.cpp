@@ -70,10 +70,37 @@ juce::var failure(const juce::String& message)
 juce::var describePreset(const SoundFontPreset& entry)
 {
     auto result = juce::DynamicObject::Ptr(new juce::DynamicObject());
+    result->setProperty("drum_kit", entry.drumKit);
     result->setProperty("name", entry.name);
     result->setProperty("bank", entry.bank);
     result->setProperty("program", entry.program);
     result->setProperty("preset_id", juce::String(entry.bank) + ":" + juce::String(entry.program));
+    return result.get();
+}
+
+constexpr const char* profileNames[] = { "auto", "none", "piano", "strings", "winds", "guitar" };
+struct SettingField
+{
+    const char* name;
+    int PerformanceSettings::*member;
+    int minimum, maximum;
+};
+constexpr SettingField settingFields[] = {
+    { "auto_feel", &PerformanceSettings::strength, 0, 100 },
+    { "brightness", &PerformanceSettings::brightness, -100, 100 },
+    { "release", &PerformanceSettings::release, -100, 100 },
+    { "volume_db", &PerformanceSettings::volumeDb, -24, 12 },
+    { "attack", &PerformanceSettings::attack, -100, 100 },
+    { "decay", &PerformanceSettings::decay, -100, 100 },
+    { "sustain", &PerformanceSettings::sustain, -100, 100 }
+};
+
+juce::var describeSettings(const PerformanceSettings& settings)
+{
+    auto result = juce::DynamicObject::Ptr(new juce::DynamicObject());
+    for (const auto& field : settingFields)
+        result->setProperty(field.name, settings.*field.member);
+    result->setProperty("profile", profileNames[settings.profile]);
     return result.get();
 }
 
@@ -220,8 +247,47 @@ juce::var LocalPipe::dispatch(const juce::var& request)
         return result.get();
     }
 
-    const auto status = instrument.getSoundFontStatus();
+    PerformanceSettings saved, effective;
+    const auto status = instrument.getSoundFontStatus(&saved, &effective);
     auto requestedSelection = status.selection;
+    const auto selectionId = juce::String::toHexString(static_cast<juce::int64>(status.selection));
+    if (method == "set_performance_settings" || method == "audition_preset")
+    {
+        if (object->getProperty("selection_id") != juce::var(selectionId))
+            return failure("Selection changed. Read get_current_state again.");
+        if (method == "audition_preset")
+        {
+            if (!instrument.requestAudition(status.selection)) return failure("Preset unavailable or changed.");
+        }
+        else
+        {
+            std::array<std::optional<int>, 8> patch {};
+            for (size_t i = 0; i < std::size(settingFields); ++i)
+            {
+                const auto& field = settingFields[i];
+                if (!object->hasProperty(field.name)) continue;
+                const auto& value = object->getProperty(field.name);
+                if (!value.isInt() || int(value) < field.minimum || int(value) > field.maximum)
+                    return failure(juce::String("Invalid value for ") + field.name);
+                patch[i] = int(value);
+            }
+            if (object->hasProperty("profile"))
+            {
+                const auto& profile = object->getProperty("profile");
+                for (size_t i = 0; i < std::size(profileNames); ++i)
+                    if (profile.isString() && profile.toString() == profileNames[i]) patch.back() = static_cast<int>(i);
+                if (!patch.back()) return failure("Unknown profile.");
+            }
+            if (std::none_of(patch.begin(), patch.end(), [](auto& value) { return value.has_value(); }))
+                return failure("Supply at least one setting.");
+            if (!instrument.patchPerformance(status.selection, patch)) return failure("Preset unavailable or changed.");
+        }
+        auto reply = juce::DynamicObject::Ptr(new juce::DynamicObject());
+        reply->setProperty("instance_id", instanceId);
+        reply->setProperty("selection_id", selectionId);
+        reply->setProperty("accepted", true);
+        return reply.get();
+    }
     if (method == "select_preset")
     {
         const auto& bank = object->getProperty("bank");
@@ -253,15 +319,31 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     result->setProperty("preset_applied", applied);
     auto selected = juce::var();
     juce::Array<juce::var> presets;
+    const auto query = object->getProperty("query").toString();
     if (current.presets)
     {
         if (const auto* entry = findPreset(*current.presets, current.presetKey()))
+        {
             selected = describePreset(*entry);
+            if (method == "get_current_state")
+                result->setProperty("resolved_profile", profileNames[1 + static_cast<int>(effective.familyFor(entry->family))]);
+        }
         if (method == "get_presets")
             for (const auto& entry : *current.presets)
+            {
+                if (object->hasProperty("bank") && entry.bank != int(object->getProperty("bank"))) continue;
+                if (object->hasProperty("drum_kit") && entry.drumKit != bool(object->getProperty("drum_kit"))) continue;
+                if (query.isNotEmpty() && !entry.name.containsIgnoreCase(query)) continue;
                 presets.add(describePreset(entry));
+            }
     }
     result->setProperty("preset", selected);
+    result->setProperty("selection_id", juce::String::toHexString(static_cast<juce::int64>(current.selection)));
+    if (method == "get_current_state")
+    {
+        result->setProperty("saved_settings", describeSettings(saved));
+        result->setProperty("effective_settings", describeSettings(effective));
+    }
     if (method == "get_presets")
         result->setProperty("presets", juce::var(std::move(presets)));
     if (method == "select_preset")

@@ -167,9 +167,11 @@ void SoundFontProcessor::openSoundFont(const juce::File& file, bool locate)
     scheduleLoad();
 }
 
-SoundFontProcessor::SoundFontStatus SoundFontProcessor::getSoundFontStatus() const
+SoundFontProcessor::SoundFontStatus SoundFontProcessor::getSoundFontStatus(PerformanceSettings* saved, PerformanceSettings* effective) const
 {
     std::lock_guard lock(controlMutex);
+    if (saved) *saved = savedSettings();
+    if (effective) *effective = getPerformanceSettings();
     return status;
 }
 
@@ -272,16 +274,49 @@ void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings, ui
     if (!strengthOnly)
     {
         edited.profile = settings.profile;
-        settings = edited;
-        const auto key = std::make_pair(savedPath, status.presetKey());
-        if (settings.brightness || settings.release || settings.volumeDb || settings.attack || settings.decay || settings.sustain || settings.profile)
-            presetSettings[key] = settings;
-        else
-            presetSettings.erase(key);
+        rememberPresetSettings(edited);
     }
     const auto options = packPerformance(edited);
     if (performanceOptions.exchange(options, std::memory_order_relaxed) != options)
         triggerAsyncUpdate();
+}
+
+void SoundFontProcessor::rememberPresetSettings(const PerformanceSettings& settings)
+{
+    const auto key = std::make_pair(savedPath, status.presetKey());
+    if (settings.brightness || settings.release || settings.volumeDb || settings.attack || settings.decay || settings.sustain || settings.profile)
+        presetSettings[key] = settings;
+    else
+        presetSettings.erase(key);
+}
+
+bool SoundFontProcessor::requestAudition(uint64_t selection)
+{
+    std::lock_guard lock(controlMutex);
+    if (status.loading || !status.presets || selection != status.selection) return false;
+    audition(selection);
+    return true;
+}
+
+bool SoundFontProcessor::patchPerformance(uint64_t selection, const std::array<std::optional<int>, 8>& patch)
+{
+    std::lock_guard lock(controlMutex);
+    if (status.loading || !status.presets || selection != status.selection) return false;
+    auto edited = savedSettings();
+    for (size_t i = 0; i < hostParameters.size(); ++i)
+    {
+        if (!patch[i]) continue;
+        edited.*fields[i] = *patch[i];
+        auto* parameter = hostParameters[i];
+        parameter->base.store(*patch[i]);
+        if (!transportPlaying.load()) parameter->incoming.store(HostParameter::idle);
+    }
+    if (patch.back()) edited.profile = *patch.back();
+    rememberPresetSettings(edited);
+    const auto options = packPerformance(edited);
+    if (performanceOptions.exchange(options) != options)
+        triggerAsyncUpdate();
+    return true;
 }
 
 void SoundFontProcessor::scheduleLoad()

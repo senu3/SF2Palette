@@ -37,7 +37,9 @@ public:
     void openSoundFont(const juce::File& file, bool locate = false);
     std::atomic<bool> autoAudition { false };
     void audition(uint64_t selection) { auditionRequest.store(selection); }
-    SoundFontStatus getSoundFontStatus() const;
+    SoundFontStatus getSoundFontStatus(PerformanceSettings* saved = nullptr, PerformanceSettings* effective = nullptr) const;
+    bool patchPerformance(uint64_t selection, const std::array<std::optional<int>, 8>& patch);
+    bool requestAudition(uint64_t selection);
     bool requestPreset(uint32_t generation, uint32_t key);
     bool hasAppliedSelection(uint64_t selection) const;
     juce::String getInstanceId() const;
@@ -72,6 +74,7 @@ private:
     std::array<HostParameter*, 7> hostParameters {};
     std::atomic<bool> transportPlaying { false };
     PerformanceSettings savedSettings() const;
+    void rememberPresetSettings(const PerformanceSettings& settings);
     void publishSettings(PerformanceSettings settings, bool recall);
     void loadOnWorker();
     void scheduleLoad();
