@@ -32,13 +32,6 @@ uint64_t packPerformance(PerformanceSettings settings)
 }
 }
 
-namespace
-{
-constexpr int PerformanceSettings::* fields[] = { &PerformanceSettings::strength, &PerformanceSettings::brightness,
-    &PerformanceSettings::release, &PerformanceSettings::volumeDb, &PerformanceSettings::attack,
-    &PerformanceSettings::decay, &PerformanceSettings::sustain };
-}
-
 struct SoundFontProcessor::HostParameter final : juce::AudioParameterInt
 {
     using AudioParameterInt::AudioParameterInt;
@@ -56,18 +49,17 @@ struct SoundFontProcessor::HostParameter final : juce::AudioParameterInt
 
 SoundFontProcessor::SoundFontProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      worker([this] { loadOnWorker(); }),
-      localPipe(std::make_unique<LocalPipe>(*this))
+      worker([this] { loadOnWorker(); })
 {
-    const char* ids[] = { "autoFeel", "brightness", "release", "volume", "attack", "decay", "sustain" };
-    const char* names[] = { "Auto feel", "Brightness", "Release", "Volume", "Attack", "Decay", "Sustain" };
     for (size_t i = 0; i < hostParameters.size(); ++i)
     {
-        auto* parameter = new HostParameter({ ids[i], 1 }, names[i], i == 0 ? 0 : i == 3 ? -24 : -100,
-            i == 3 ? 12 : 100, 0, juce::AudioParameterIntAttributes().withLabel(i == 3 ? "dB" : "%"));
+        const auto& field = performanceParameters[i];
+        auto* parameter = new HostParameter({ field.hostId, 1 }, field.name, field.minimum, field.maximum,
+            0, juce::AudioParameterIntAttributes().withLabel(field.unit));
         addParameter(parameter);
         hostParameters[i] = parameter;
     }
+    localPipe = std::make_unique<LocalPipe>(*this);
 }
 
 SoundFontProcessor::~SoundFontProcessor()
@@ -215,28 +207,34 @@ juce::String SoundFontProcessor::getConnectionStatus() const
         ? "Active" : "Available";
 }
 
-void SoundFontProcessor::parameterGesture(int index, bool starting)
+void SoundFontProcessor::parameterGesture(int PerformanceSettings::*member, bool starting)
 {
-    if (starting) hostParameters[index]->beginChangeGesture();
-    else hostParameters[index]->endChangeGesture();
+    for (size_t i = 0; i < hostParameters.size(); ++i)
+        if (performanceParameters[i].member == member)
+        {
+            if (starting) hostParameters[i]->beginChangeGesture();
+            else hostParameters[i]->endChangeGesture();
+            return;
+        }
+    jassertfalse;
 }
 
 PerformanceSettings SoundFontProcessor::getPerformanceSettings() const
 {
     auto settings = savedSettings();
     for (size_t i = 0; i < hostParameters.size(); ++i)
-        settings.*fields[i] = hostParameters[i]->effective();
+        settings.*performanceParameters[i].member = hostParameters[i]->effective();
     return settings;
 }
 
-void SoundFontProcessor::publishSettings(PerformanceSettings settings, bool recall)
+void SoundFontProcessor::publishSettings(PerformanceSettings settings)
 {
     performanceOptions.store(packPerformance(settings));
     for (size_t i = 0; i < hostParameters.size(); ++i)
     {
         auto* parameter = hostParameters[i];
-        parameter->base.store(settings.*fields[i]);
-        if (recall && !transportPlaying.load()) parameter->incoming.store(HostParameter::idle);
+        parameter->base.store(settings.*performanceParameters[i].member);
+        if (!transportPlaying.load()) parameter->incoming.store(HostParameter::idle);
     }
 }
 
@@ -252,7 +250,7 @@ void SoundFontProcessor::recallPresetSettings(const juce::String& path)
     const auto entry = presetSettings.find({ path, status.presetKey() });
     auto settings = status.presets && entry != presetSettings.end() ? entry->second : PerformanceSettings {};
     settings.strength = savedSettings().strength;
-    publishSettings(settings, true);
+    publishSettings(settings);
 }
 
 void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings, uint64_t selection, bool strengthOnly)
@@ -264,10 +262,10 @@ void SoundFontProcessor::setPerformanceSettings(PerformanceSettings settings, ui
     if (!strengthOnly && (!status.presets || status.loading || status.selection != selection)) return;
     for (size_t i = 0; i < hostParameters.size(); ++i)
     {
-        if ((i == 0) != strengthOnly || settings.*fields[i] == effective.*fields[i]) continue;
+        if ((performanceParameters[i].member == &PerformanceSettings::strength) != strengthOnly || settings.*performanceParameters[i].member == effective.*performanceParameters[i].member) continue;
         auto* parameter = hostParameters[i];
-        edited.*fields[i] = settings.*fields[i];
-        parameter->base.store(settings.*fields[i]);
+        edited.*performanceParameters[i].member = settings.*performanceParameters[i].member;
+        parameter->base.store(settings.*performanceParameters[i].member);
         parameter->incoming.store(HostParameter::idle);
         parameter->sendValueChangedMessageToListeners(parameter->getValue());
     }
@@ -298,20 +296,20 @@ bool SoundFontProcessor::requestAudition(uint64_t selection)
     return true;
 }
 
-bool SoundFontProcessor::patchPerformance(uint64_t selection, const std::array<std::optional<int>, 8>& patch)
+bool SoundFontProcessor::patchPerformance(uint64_t selection, const PerformancePatch& patch)
 {
     std::lock_guard lock(controlMutex);
     if (status.loading || !status.presets || selection != status.selection) return false;
     auto edited = savedSettings();
     for (size_t i = 0; i < hostParameters.size(); ++i)
     {
-        if (!patch[i]) continue;
-        edited.*fields[i] = *patch[i];
+        if (!patch.values[i]) continue;
+        edited.*performanceParameters[i].member = *patch.values[i];
         auto* parameter = hostParameters[i];
-        parameter->base.store(*patch[i]);
+        parameter->base.store(*patch.values[i]);
         if (!transportPlaying.load()) parameter->incoming.store(HostParameter::idle);
     }
-    if (patch.back()) edited.profile = *patch.back();
+    if (patch.profile) edited.profile = *patch.profile;
     rememberPresetSettings(edited);
     const auto options = packPerformance(edited);
     if (performanceOptions.exchange(options) != options)
@@ -519,7 +517,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
 
     std::unique_lock lock(controlMutex);
     presetSettings.swap(restored);
-    publishSettings({ state->getIntAttribute("performanceStrength") }, true);
+    publishSettings({ juce::jlimit(0, 100, state->getIntAttribute("performanceStrength")) });
     requestedPath = path;
     requestedPreset = preset;
     relinking = false;

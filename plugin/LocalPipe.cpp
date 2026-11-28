@@ -79,27 +79,11 @@ juce::var describePreset(const SoundFontPreset& entry)
 }
 
 constexpr const char* profileNames[] = { "auto", "none", "piano", "strings", "winds", "guitar" };
-struct SettingField
-{
-    const char* name;
-    int PerformanceSettings::*member;
-    int minimum, maximum;
-};
-constexpr SettingField settingFields[] = {
-    { "auto_feel", &PerformanceSettings::strength, 0, 100 },
-    { "brightness", &PerformanceSettings::brightness, -100, 100 },
-    { "release", &PerformanceSettings::release, -100, 100 },
-    { "volume_db", &PerformanceSettings::volumeDb, -24, 12 },
-    { "attack", &PerformanceSettings::attack, -100, 100 },
-    { "decay", &PerformanceSettings::decay, -100, 100 },
-    { "sustain", &PerformanceSettings::sustain, -100, 100 }
-};
-
 juce::var describeSettings(const PerformanceSettings& settings)
 {
     auto result = juce::DynamicObject::Ptr(new juce::DynamicObject());
-    for (const auto& field : settingFields)
-        result->setProperty(field.name, settings.*field.member);
+    for (const auto& field : performanceParameters)
+        result->setProperty(field.pipeName, settings.*field.member);
     result->setProperty("profile", profileNames[settings.profile]);
     return result.get();
 }
@@ -261,24 +245,24 @@ juce::var LocalPipe::dispatch(const juce::var& request)
         }
         else
         {
-            std::array<std::optional<int>, 8> patch {};
-            for (size_t i = 0; i < std::size(settingFields); ++i)
+            PerformancePatch patch {};
+            for (size_t i = 0; i < std::size(performanceParameters); ++i)
             {
-                const auto& field = settingFields[i];
-                if (!object->hasProperty(field.name)) continue;
-                const auto& value = object->getProperty(field.name);
+                const auto& field = performanceParameters[i];
+                if (!object->hasProperty(field.pipeName)) continue;
+                const auto& value = object->getProperty(field.pipeName);
                 if (!value.isInt() || int(value) < field.minimum || int(value) > field.maximum)
-                    return failure(juce::String("Invalid value for ") + field.name);
-                patch[i] = int(value);
+                    return failure(juce::String("Invalid value for ") + field.pipeName);
+                patch.values[i] = int(value);
             }
             if (object->hasProperty("profile"))
             {
                 const auto& profile = object->getProperty("profile");
                 for (size_t i = 0; i < std::size(profileNames); ++i)
-                    if (profile.isString() && profile.toString() == profileNames[i]) patch.back() = static_cast<int>(i);
-                if (!patch.back()) return failure("Unknown profile.");
+                    if (profile.isString() && profile.toString() == profileNames[i]) patch.profile = static_cast<int>(i);
+                if (!patch.profile) return failure("Unknown profile.");
             }
-            if (std::none_of(patch.begin(), patch.end(), [](auto& value) { return value.has_value(); }))
+            if (!patch.profile && std::none_of(patch.values.begin(), patch.values.end(), [](auto& value) { return value.has_value(); }))
                 return failure("Supply at least one setting.");
             if (!instrument.patchPerformance(status.selection, patch)) return failure("Preset unavailable or changed.");
         }

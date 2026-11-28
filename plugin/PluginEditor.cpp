@@ -14,6 +14,17 @@ constexpr const char* groupNames[] = { "Piano", "Chromatic percussion", "Organ",
     "Bass", "Strings", "Ensemble", "Brass", "Reed", "Pipe", "Synth lead", "Synth pad",
     "Synth effects", "Ethnic", "Percussive", "Sound effects", "Drum kits" };
 
+struct EnvelopeAxis
+{
+    float origin, scale;
+    float position(int value) const { return origin + scale * value; }
+    int valueAt(float position) const { return juce::jlimit(-100, 100, juce::roundToInt((position - origin) / scale)); }
+};
+
+constexpr EnvelopeAxis attackAxis { 0.13f, 0.001f }, decayFromPeak { 0.22f, 0.0017f };
+constexpr EnvelopeAxis sustainAxis { 0.5f, -0.004f }, releaseFromOff { 0.17f, 0.0013f };
+constexpr float noteOffPosition = 0.68f;
+
 int presetGroup(const SoundFontPreset& entry)
 {
     return entry.drumKit ? 16 : entry.program / 8;
@@ -90,13 +101,14 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     addAndMakeVisible(copyIdButton);
     connection.setColour(juce::Label::textColourId, muted);
 
-    const char* names[] = { "Auto feel", "Brightness", "Release", "Volume" };
+
     for (size_t i = 0; i < knobs.size(); ++i)
     {
+        const auto& field = performanceParameters[i];
         auto& knob = knobs[i];
-        knob.setTitle(names[i]);
+        knob.setTitle(field.name);
         knob.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-        knob.setRange(i == 0 ? 0 : i == 3 ? -24 : -100, i == 3 ? 12 : 100, 1);
+        knob.setRange(field.minimum, field.maximum, 1);
         knob.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 72, 21);
         if (i != 0) knob.setTextValueSuffix(i == 3 ? " dB" : "%");
         if (i == 0)
@@ -110,21 +122,19 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         }
         knob.setDoubleClickReturnValue(true, 0);
         knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
-        knob.onDragStart = [this, i] { instrument.parameterGesture((int)i, true); };
-        knob.onDragEnd = [this, i] { instrument.parameterGesture((int)i, false); };
+        knob.onDragStart = [this, i] { instrument.parameterGesture(performanceParameters[i].member, true); };
+        knob.onDragEnd = [this, i] { instrument.parameterGesture(performanceParameters[i].member, false); };
         knob.onValueChange = [this, i]
         {
             auto settings = instrument.getPerformanceSettings();
             const int value = static_cast<int>(knobs[i].getValue());
-            if (i == 0) settings.strength = value;
-            if (i == 1) settings.brightness = value;
-            if (i == 2) settings.release = value;
-            if (i == 3) settings.volumeDb = value;
-            instrument.setPerformanceSettings(settings, status.selection, i == 0);
+            const auto member = performanceParameters[i].member;
+            settings.*member = value;
+            instrument.setPerformanceSettings(settings, status.selection, member == &PerformanceSettings::strength);
             syncPerformanceControls();
         };
         auto& label = knobLabels[i];
-        label.setText(names[i], juce::dontSendNotification);
+        label.setText(field.name, juce::dontSendNotification);
         label.setJustificationType(juce::Justification::centred);
         addAndMakeVisible(knob);
         addAndMakeVisible(label);
@@ -379,12 +389,12 @@ std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints() const
 {
     const auto r = envelopePlot();
     const auto& s = previewSettings;
-    const float peak = r.getX() + r.getWidth() * (0.13f + 0.001f * s.attack);
-    const float knee = peak + r.getWidth() * (0.22f + 0.0017f * s.decay);
-    const float level = r.getCentreY() - r.getHeight() * 0.004f * s.sustain;
-    const float off = r.getX() + r.getWidth() * 0.68f;
+    const float peak = r.getX() + r.getWidth() * attackAxis.position(s.attack);
+    const float knee = peak + r.getWidth() * decayFromPeak.position(s.decay);
+    const float level = r.getY() + r.getHeight() * sustainAxis.position(s.sustain);
+    const float off = r.getX() + r.getWidth() * noteOffPosition;
     return {{ {peak, r.getY()}, {knee, level}, {off, level},
-              {off + r.getWidth() * (0.17f + 0.0013f * s.release), r.getBottom()} }};
+              {off + r.getWidth() * releaseFromOff.position(s.release), r.getBottom()} }};
 }
 
 void SoundFontEditor::paintEnvelope(juce::Graphics& g)
@@ -441,10 +451,10 @@ void SoundFontEditor::mouseDown(const juce::MouseEvent& e)
 
 void SoundFontEditor::envelopeGesture(bool starting)
 {
-    if (draggedPoint == 0) instrument.parameterGesture(4, starting);
-    if (draggedPoint == 1) instrument.parameterGesture(5, starting);
-    if (draggedPoint == 1 || draggedPoint == 2) instrument.parameterGesture(6, starting);
-    if (draggedPoint == 3) instrument.parameterGesture(2, starting);
+    if (draggedPoint == 0) instrument.parameterGesture(&PerformanceSettings::attack, starting);
+    if (draggedPoint == 1) instrument.parameterGesture(&PerformanceSettings::decay, starting);
+    if (draggedPoint == 1 || draggedPoint == 2) instrument.parameterGesture(&PerformanceSettings::sustain, starting);
+    if (draggedPoint == 3) instrument.parameterGesture(&PerformanceSettings::release, starting);
 }
 
 void SoundFontEditor::mouseUp(const juce::MouseEvent&)
@@ -459,12 +469,11 @@ void SoundFontEditor::mouseDrag(const juce::MouseEvent& e)
     auto s = instrument.getPerformanceSettings();
     const auto r = envelopePlot();
     const float x = (e.position.x - r.getX()) / r.getWidth();
-    const auto adjust = [](float v) { return juce::jlimit(-100,100,juce::roundToInt(v)); };
-    if (draggedPoint == 0) s.attack = adjust((x-0.13f)/0.001f);
-    if (draggedPoint == 1) s.decay = adjust((x-0.35f-0.001f*s.attack)/0.0017f);
+    if (draggedPoint == 0) s.attack = attackAxis.valueAt(x);
+    if (draggedPoint == 1) s.decay = decayFromPeak.valueAt(x - attackAxis.position(s.attack));
     if (draggedPoint == 1 || draggedPoint == 2)
-        s.sustain = adjust((r.getCentreY()-e.position.y)/(r.getHeight()*0.004f));
-    if (draggedPoint == 3) s.release = adjust((x-0.85f)/0.0013f);
+        s.sustain = sustainAxis.valueAt((e.position.y - r.getY()) / r.getHeight());
+    if (draggedPoint == 3) s.release = releaseFromOff.valueAt(x - noteOffPosition);
     instrument.setPerformanceSettings(s, draggedSelection, false);
     syncPerformanceControls();
 }
@@ -556,9 +565,8 @@ void SoundFontEditor::syncPerformanceControls()
         || settings.release != previewSettings.release)
         repaint();
     previewSettings = settings;
-    const int values[] = { settings.strength, settings.brightness, settings.release, settings.volumeDb };
     for (size_t i = 0; i < knobs.size(); ++i)
-        knobs[i].setValue(values[i], juce::dontSendNotification);
+        knobs[i].setValue(settings.*performanceParameters[i].member, juce::dontSendNotification);
 }
 
 void SoundFontEditor::refresh()

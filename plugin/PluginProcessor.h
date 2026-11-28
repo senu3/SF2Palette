@@ -9,6 +9,33 @@
 #include <thread>
 #include <tuple>
 
+struct PerformanceParameter
+{
+    int PerformanceSettings::*member;
+    const char* hostId;
+    const char* name;
+    const char* pipeName;
+    int minimum, maximum;
+    const char* unit;
+};
+
+// Declaration order is the host automation parameter order.
+inline constexpr PerformanceParameter performanceParameters[] = {
+    { &PerformanceSettings::strength, "autoFeel", "Auto feel", "auto_feel", 0, 100, "%" },
+    { &PerformanceSettings::brightness, "brightness", "Brightness", "brightness", -100, 100, "%" },
+    { &PerformanceSettings::release, "release", "Release", "release", -100, 100, "%" },
+    { &PerformanceSettings::volumeDb, "volume", "Volume", "volume_db", -24, 12, "dB" },
+    { &PerformanceSettings::attack, "attack", "Attack", "attack", -100, 100, "%" },
+    { &PerformanceSettings::decay, "decay", "Decay", "decay", -100, 100, "%" },
+    { &PerformanceSettings::sustain, "sustain", "Sustain", "sustain", -100, 100, "%" }
+};
+
+struct PerformancePatch
+{
+    std::array<std::optional<int>, std::size(performanceParameters)> values {};
+    std::optional<int> profile;
+};
+
 class LocalPipe;
 
 class SoundFontProcessor final : public juce::AudioProcessor, private juce::AsyncUpdater
@@ -38,14 +65,14 @@ public:
     std::atomic<bool> autoAudition { false };
     void audition(uint64_t selection) { auditionRequest.store(selection); }
     SoundFontStatus getSoundFontStatus(PerformanceSettings* saved = nullptr, PerformanceSettings* effective = nullptr) const;
-    bool patchPerformance(uint64_t selection, const std::array<std::optional<int>, 8>& patch);
+    bool patchPerformance(uint64_t selection, const PerformancePatch& patch);
     bool requestAudition(uint64_t selection);
     bool requestPreset(uint32_t generation, uint32_t key);
     bool hasAppliedSelection(uint64_t selection) const;
     juce::String getInstanceId() const;
     juce::String getConnectionStatus() const;
     PerformanceSettings getPerformanceSettings() const;
-    void parameterGesture(int index, bool starting);
+    void parameterGesture(int PerformanceSettings::*member, bool starting);
     void setPerformanceSettings(PerformanceSettings settings, uint64_t selection, bool strengthOnly);
 
     const juce::String getName() const override { return JucePlugin_Name; }
@@ -71,11 +98,11 @@ public:
 
 private:
     struct HostParameter;
-    std::array<HostParameter*, 7> hostParameters {};
+    std::array<HostParameter*, std::size(performanceParameters)> hostParameters {};
     std::atomic<bool> transportPlaying { false };
     PerformanceSettings savedSettings() const;
     void rememberPresetSettings(const PerformanceSettings& settings);
-    void publishSettings(PerformanceSettings settings, bool recall);
+    void publishSettings(PerformanceSettings settings);
     void loadOnWorker();
     void scheduleLoad();
     void recallPresetSettings(const juce::String& path);
