@@ -263,6 +263,17 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
 {
     g.setColour(panel);
     g.fillRoundedRectangle(area.toFloat(), 9.0f);
+    const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
+    const auto family = selected ? previewSettings.familyFor(selected->family) : InstrumentFamily::other;
+    if (family == InstrumentFamily::other)
+    {
+        g.setColour(foreground);
+        g.setFont(type(17));
+        const auto text = selected ? "MIDI plays without assist." : "Load a SoundFont.";
+        g.drawFittedText(text, envelopePlot().toNearestInt(), juce::Justification::centred, 1);
+        return;
+    }
+
     auto body = area.reduced(14, 6);
     auto line = [&](juce::String text, int height, float size, juce::Colour colour)
     {
@@ -293,15 +304,6 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         g.drawText(label, item.withTrimmedLeft(18), juce::Justification::centredLeft);
     };
     body.removeFromTop(2);
-    const auto* selected = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
-    const auto family = selected ? previewSettings.familyFor(selected->family) : InstrumentFamily::other;
-    if (family == InstrumentFamily::other)
-    {
-        body.removeFromTop(26);
-        line(selected ? "This preset uses the original MIDI." : "Load a SoundFont to preview Performance Assist.",
-             40, 15, graphMuted);
-        return;
-    }
     if (family == InstrumentFamily::piano)
     {
         heading("Piano  /  Pedal comparison");
@@ -450,7 +452,7 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
 
     if (!status.presets)
     {
-        g.drawText("Select a preset to edit its envelope.", r.toNearestInt(), juce::Justification::centred);
+        g.drawText("Load a SoundFont.", r.toNearestInt(), juce::Justification::centred);
         return;
     }
     const auto points = envelopePoints();
@@ -467,8 +469,14 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
     for (int i = 0; i < 4; ++i)
     {
         const auto pt = points[i];
-        g.fillEllipse(pt.x-4, pt.y-4, 8, 8);
-        g.drawText(labels[i], (int)pt.x-14, (int)pt.y-20, 28, 16, juce::Justification::centred);
+        const juce::Rectangle<float> handle { pt.x - 8, pt.y - 8, 16, 16 };
+        g.setColour(panel);
+        g.fillEllipse(handle);
+        g.setColour(accent);
+        g.fillEllipse(handle.reduced(4.0f));
+        g.drawText(labels[i], (int)pt.x-14, (int)pt.y-24, 28, 16, juce::Justification::centred);
+        g.setColour(juce::Colours::white);
+        g.drawEllipse(handle, 1.25f);
     }
     const auto& s = previewSettings;
     g.setColour(muted);
