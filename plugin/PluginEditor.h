@@ -54,7 +54,7 @@ private:
     juce::TextButton copyIdButton { "Copy ID" };
     std::array<juce::Slider, 4> knobs;
     std::array<juce::Label, 4> knobLabels;
-    juce::Label filename, preset, address, message, loadState, connection;
+    juce::Label filename, preset, address, message, connection;
     juce::ComboBox groupFilter, programFilter;
     juce::TextEditor search;
     std::vector<size_t> filteredRows;

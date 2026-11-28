@@ -77,7 +77,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     : AudioProcessorEditor(processor), instrument(processor)
 {
     setOpaque(true);
-    for (auto* label : { &filename, &preset, &address, &message, &loadState, &connection })
+    for (auto* label : { &filename, &preset, &address, &message, &connection })
     {
         label->setColour(juce::Label::textColourId, foreground);
         label->setFont(type(14.0f));
@@ -89,7 +89,6 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     preset.setFont(type(17.0f, juce::Font::bold));
     address.setColour(juce::Label::textColourId, muted);
     message.setColour(juce::Label::textColourId, errorColour);
-    loadState.setJustificationType(juce::Justification::centredRight);
     browseButton.setColour(juce::TextButton::buttonColourId, accent);
     browseButton.setColour(juce::TextButton::textColourOffId, background);
     browseButton.onClick = [this] { browse(); };
@@ -495,7 +494,6 @@ void SoundFontEditor::resized()
     const auto width = getWidth() / 2;
     envelopeTab.setBounds(getWidth() - 76, 89, 52, 25);
     feelProfile.setBounds(getWidth() - 223, 89, 142, 25);
-    loadState.setBounds(getWidth() - 176, 30, 152, 25);
     filename.setBounds(40, 129, width - 186, 35);
     browseButton.setBounds(width - 126, 131, 88, 31);
 
@@ -512,15 +510,16 @@ void SoundFontEditor::resized()
         y += 32;
     }
     search.setBounds(24, y, width - 48, 32);
-    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - (status.error.isEmpty() ? 92 : 123));
+    presetList.setBounds(24, y + 40, width - 48, getHeight() - y - 92);
     const int cell = (getWidth() - width - 24) / 4;
     for (int i = 0; i < 4; ++i)
     {
         knobLabels[i].setBounds(width + i * cell, previewBounds().getBottom() + 12, cell, 22);
         knobs[i].setBounds(width + i * cell, previewBounds().getBottom() + 34, cell, 77);
     }
-    message.setBounds(25, getHeight() - 80, width - 50, 32);
-    connection.setBounds(25, getHeight() - 38, width - 145, 28);
+    connection.setBounds(25, getHeight() - 38, 120, 28);
+    message.setBounds(connection.getRight() + 12, getHeight() - 44,
+                      getWidth() - 269 - (connection.getRight() + 12), 40);
     auditionButton.setBounds(getWidth() - 257, getHeight() - 36, 131, 26);
     copyIdButton.setBounds(getWidth() - 110, getHeight() - 36, 86, 26);
 }
@@ -573,7 +572,8 @@ void SoundFontEditor::refresh()
 {
     const auto oldPresets = status.presets;
     status = instrument.getSoundFontStatus();
-    browseButton.setButtonText(status.needsLocate ? "Locate..." : "Browse...");
+    browseButton.setEnabled(!status.loading);
+    browseButton.setButtonText(status.loading ? "Loading..." : status.needsLocate ? "Locate..." : "Browse...");
     auditionButton.setEnabled(status.presets && !status.loading);
     feelProfile.setEnabled(status.presets && !status.loading);
     filename.setText(status.fileName.isEmpty() ? "No SoundFont selected" : status.fileName, juce::dontSendNotification);
@@ -593,14 +593,9 @@ void SoundFontEditor::refresh()
     else
         syncSelectedRow();
     message.setText(status.error, juce::dontSendNotification);
+    message.setTooltip(status.error);
     message.setVisible(status.error.isNotEmpty());
     resized();
-    const auto state = status.loading ? "Loading..."
-        : status.error.isNotEmpty() ? "Load failed"
-        : status.fileName.isNotEmpty() ? "Ready" : "Waiting for file";
-    loadState.setText(state, juce::dontSendNotification);
-    loadState.setColour(juce::Label::textColourId,
-        status.error.isNotEmpty() ? errorColour : status.fileName.isNotEmpty() ? accent : muted);
     repaint();
 }
 
