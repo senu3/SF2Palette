@@ -2,6 +2,9 @@
 #include "SoundFontEngine.h"
 #include <fluidsynth.h>
 #include <Windows.h>
+#include <map>
+#include <mutex>
+#include <tuple>
 
 namespace
 {
@@ -30,6 +33,66 @@ bool needsRiffSizeRepair(const juce::File& file)
             return false;
     }
     return input.getPosition() == length;
+}
+
+using RepairKey = std::tuple<juce::File, juce::int64, juce::int64>;
+
+RepairKey repairKey(const juce::File& file)
+{
+    return { file, file.getSize(), file.getLastModificationTime().toMilliseconds() };
+}
+
+struct SharedRepair
+{
+    std::mutex loadMutex;
+    std::unique_ptr<juce::TemporaryFile> copy;
+
+    // Called under loadMutex. Publish only a finished copy so failed repairs can be retried.
+    bool prepare(const RepairKey& key, juce::String& error)
+    {
+        if (copy) return true;
+        const auto& source = std::get<0>(key);
+        auto temp = std::make_unique<juce::TemporaryFile>(source.getFileExtension());
+        const auto& file = temp->getFile();
+        if (!source.copyFileTo(file) || file.getSize() != std::get<1>(key) || repairKey(source) != key)
+        {
+            error = "Could not copy the current SoundFont for RIFF size repair.";
+            return false;
+        }
+        {
+            juce::FileOutputStream output(file);
+            if (!output.openedOk() || !output.setPosition(4)
+                || !output.writeInt(static_cast<int>(file.getSize() - 8)))
+            {
+                error = "Could not repair the temporary SoundFont header.";
+                return false;
+            }
+            output.flush();
+            if (output.getStatus().failed())
+            {
+                error = output.getStatus().getErrorMessage();
+                return false;
+            }
+        }
+        copy = std::move(temp);
+        return true;
+    }
+};
+
+std::shared_ptr<SharedRepair> acquireRepair(const RepairKey& key)
+{
+    static std::mutex mutex;
+    static std::map<RepairKey, std::weak_ptr<SharedRepair>> repairs;
+    std::lock_guard lock(mutex);
+    for (auto it = repairs.begin(); it != repairs.end();)
+        if (it->second.expired()) it = repairs.erase(it);
+        else ++it;
+
+    auto& slot = repairs[key];
+    if (auto existing = slot.lock()) return existing;
+    auto repair = std::make_shared<SharedRepair>();
+    slot = repair;
+    return repair;
 }
 
 InstrumentFamily classifyPreset(const SoundFontPreset& preset, bool useGmFallback)
@@ -117,6 +180,7 @@ struct SoundFontEngine::Synth
     }
     #undef FLUID_ENGINE_FUNCTIONS
 
+    std::shared_ptr<SharedRepair> repaired;
     fluid_settings_t* settings = nullptr;
     fluid_synth_t* handle = nullptr;
     int soundFontId = FLUID_FAILED;
@@ -165,32 +229,21 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
         return false;
     }
 
-    juce::File loadFile = file;
-    std::unique_ptr<juce::TemporaryFile> repaired;
-    if (needsRiffSizeRepair(file))
     {
-        repaired = std::make_unique<juce::TemporaryFile>(file.getFileExtension());
-        loadFile = repaired->getFile();
-        if (!file.copyFileTo(loadFile))
+        juce::File loadFile = file;
+        std::unique_lock<std::mutex> loadLock;
+        if (needsRiffSizeRepair(file))
         {
-            error = "Could not create a temporary SoundFont copy for RIFF size repair.";
-            return false;
+            const auto key = repairKey(file);
+            engine->repaired = acquireRepair(key);
+            // Serialise sfload for this copy too: concurrent cache misses in FluidSynth
+            // can otherwise allocate duplicate waveforms during project restoration.
+            loadLock = std::unique_lock(engine->repaired->loadMutex);
+            if (!engine->repaired->prepare(key, error)) return false;
+            loadFile = engine->repaired->copy->getFile();
         }
-        juce::FileOutputStream output(loadFile);
-        if (!output.openedOk() || !output.setPosition(4)
-            || !output.writeInt(static_cast<int>(loadFile.getSize() - 8)))
-        {
-            error = "Could not repair the temporary SoundFont header.";
-            return false;
-        }
-        output.flush();
-        if (output.getStatus().failed())
-        {
-            error = output.getStatus().getErrorMessage();
-            return false;
-        }
+        engine->soundFontId = engine->fluid_synth_sfload(engine->handle, loadFile.getFullPathName().toRawUTF8(), 0);
     }
-    engine->soundFontId = engine->fluid_synth_sfload(engine->handle, loadFile.getFullPathName().toRawUTF8(), 0);
     auto* soundFont = engine->soundFontId == FLUID_FAILED ? nullptr
         : engine->fluid_synth_get_sfont_by_id(engine->handle, engine->soundFontId);
     if (soundFont == nullptr)
