@@ -47,7 +47,7 @@ def _operation(handle, start):
 
 def request(instance_id: str, method: str, **arguments) -> dict:
     if not INSTANCE_ID.fullmatch(instance_id):
-        raise PipeError("Invalid SoundFont MCP instance ID.")
+        raise PipeError("Invalid SF2Palette instance ID.")
     name = PIPE_DIRECTORY + PIPE_PREFIX + instance_id
     payload = json.dumps({"instance_id": instance_id, "method": method, **arguments}).encode("utf-8")
     if len(payload) > MAX_REQUEST_BYTES:
@@ -80,7 +80,7 @@ def request(instance_id: str, method: str, **arguments) -> dict:
             raise PipeError("Pipe response has an invalid instance ID.")
         return reply
     except (pywintypes.error, ValueError, TypeError) as exc:
-        raise PipeError("Could not communicate with the SoundFont MCP instance.") from exc
+        raise PipeError("Could not communicate with the SF2Palette instance.") from exc
 
 
 def list_instances() -> list[dict]:

@@ -7,7 +7,7 @@ from mcp.server.fastmcp import FastMCP
 
 import ipc_client
 
-server = FastMCP("SoundFont MCP")
+server = FastMCP("SF2Palette MCP Server")
 
 
 def _request(instance_id: str, method: str, **arguments) -> dict[str, Any]:
@@ -19,7 +19,7 @@ def _request(instance_id: str, method: str, **arguments) -> dict[str, Any]:
 
 @server.tool()
 def list_instances() -> dict[str, list[dict[str, Any]]]:
-    """List the currently available SoundFont MCP plug-in instances in local DAWs."""
+    """List the currently available SF2Palette plug-in instances in local DAWs."""
     return {"instances": ipc_client.list_instances()}
 
 

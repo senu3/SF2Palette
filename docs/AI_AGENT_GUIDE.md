@@ -1,6 +1,6 @@
-# SoundFont MCP の AI エージェント向け簡易説明書
+# SF2Palette MCP Server の使い方
 
-MCP サーバーは DAW に読み込まれた SoundFont MCP を Windows の名前付きパイプ経由で操作する。DAW とサーバーは同じ PC で同じ Windows ユーザーとして実行する。プラグインの導入は [README](../README.md) を参照。
+SF2Palette MCP Server は DAW に読み込まれた SF2Palette を Windows の名前付きパイプ経由で操作する。DAW とサーバーは同じ PC で同じ Windows ユーザーとして実行する。プラグインの導入は [README](../README.md) を参照。
 
 ## MCP サーバーを登録する
 
@@ -16,8 +16,8 @@ MCP クライアントに stdio サーバーとして登録する。次は `mcpS
 {
   "mcpServers": {
     "soundfont": {
-      "command": "C:/path/to/soundfont-VSTi/mcp-server/.venv/Scripts/python.exe",
-      "args": ["C:/path/to/soundfont-VSTi/mcp-server/server.py"]
+      "command": "C:/path/to/SF2Palette/mcp-server/.venv/Scripts/python.exe",
+      "args": ["C:/path/to/SF2Palette/mcp-server/server.py"]
     }
   }
 }

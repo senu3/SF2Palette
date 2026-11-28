@@ -1,7 +1,7 @@
 [project]
 name = "soundfont-mcp-server"
 version = "0.1.0"
-description = "Local MCP server for SoundFont MCP VST3"
+description = "Local MCP server for SF2Palette"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
 dependencies = [

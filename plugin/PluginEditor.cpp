@@ -236,7 +236,7 @@ void SoundFontEditor::paint(juce::Graphics& graphics)
 
     graphics.setColour(foreground);
     graphics.setFont(type(25.0f, juce::Font::bold));
-    graphics.drawText("SoundFont MCP", 24, 26, width, 34, juce::Justification::centredLeft);
+    graphics.drawText(instrument.getName(), 24, 26, width, 34, juce::Justification::centredLeft);
 
     graphics.setColour(muted);
     graphics.setFont(type(13.0f));

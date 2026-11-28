@@ -4,7 +4,7 @@ project(SoundFontMCP VERSION 0.1.0 LANGUAGES C CXX)
 
 if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8
    OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
-    message(FATAL_ERROR "SoundFont MCP requires Windows x64 and MSVC.")
+    message(FATAL_ERROR "SF2Palette requires Windows x64 and MSVC.")
 endif()
 
 set(CMAKE_CXX_STANDARD 17)
@@ -26,11 +26,11 @@ FetchContent_Declare(FluidSynth
 FetchContent_MakeAvailable(JUCE FluidSynth)
 
 juce_add_plugin(SoundFontMCP
-    COMPANY_NAME "SoundFont MCP"
+    COMPANY_NAME "SF2Palette"
     BUNDLE_ID org.soundfontmcp.instrument
     PLUGIN_MANUFACTURER_CODE SfMc
     PLUGIN_CODE SfP1
-    PRODUCT_NAME "SoundFont MCP"
+    PRODUCT_NAME "SF2Palette"
     FORMATS VST3
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
