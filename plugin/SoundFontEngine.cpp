@@ -325,19 +325,70 @@ bool SoundFontEngine::selectPreset(uint32_t key)
     for (int channel = 0; channel < 16; ++channel)
         releasePedal(channel);
     synth->fluid_synth_all_sounds_off(synth->handle, 16);
-    auditionSamples = 0;
+    previewCount = previewIndex = 0;
     detectedFamily = activeFamily = entry->family;
     selectedKey = key;
     performance.setFamily(entry->family);
     return true;
 }
 
-void SoundFontEngine::audition()
+void SoundFontEngine::stopAudition()
 {
-    if (!synth) return;
-    synth->fluid_synth_all_sounds_off(synth->handle, 16);
-    synth->fluid_synth_noteon(synth->handle, 16, 60, 80);
-    auditionSamples = static_cast<int>(sampleRate * 0.45);
+    previewCount = previewIndex = previewPosition = 0;
+    if (synth) synth->fluid_synth_all_sounds_off(synth->handle, 16);
+}
+
+void SoundFontEngine::audition(bool assist, PerformanceSettings settings)
+{
+    stopAudition();
+    const auto family = assist ? settings.familyFor(detectedFamily) : InstrumentFamily::other;
+    const auto add = [&](int ms, int pitch, int velocity)
+    {
+        previewEvents[previewCount++] = { juce::roundToInt(ms * sampleRate / 1000), pitch, velocity };
+    };
+    if (family == InstrumentFamily::piano)
+    {
+        const int hold = pianoHoldSamples(1000, settings);
+        for (int pitch : {60, 64, 67}) { add(0, pitch, 80); add(std::min(600, 450 + hold), pitch, 0); }
+        for (int pitch : {65, 69, 72}) { add(600, pitch, 80); add(1050 + hold, pitch, 0); }
+    }
+    else if (family == InstrumentFamily::other)
+    {
+        add(0, 60, 80);
+        add(650, 60, 0);
+    }
+    else
+    {
+        PerformanceShaper demo;
+        demo.setFamily(family);
+        demo.beginBlock(settings, 1000, std::nullopt);
+        if (family == InstrumentFamily::guitar)
+        {
+            const auto& chord = AssistExample::guitar;
+            demo.beginChord(0, chord.front(), chord.back(), 0);
+            for (int pitch : chord)
+            {
+                if (auto n = demo.noteOn(0, 0, pitch, 80)) add(0, pitch, n->velocity);
+                add(550, pitch, 0);
+            }
+            while (auto n = demo.takeBefore(550)) add(static_cast<int>(n->when), n->pitch, n->velocity);
+        }
+        else
+        {
+            const auto& notes = family == InstrumentFamily::strings ? AssistExample::strings : AssistExample::winds;
+            for (size_t i = 0; i < notes.size(); ++i)
+            {
+                const auto& n = notes[i];
+                if (i && notes[i-1].end <= n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
+                demo.beginChord(0, n.pitch, n.pitch, n.start);
+                add(n.start, n.pitch, demo.noteOn(n.start, 0, n.pitch, 80)->velocity);
+                add(n.end, n.pitch, 0);
+                if (i && notes[i-1].end > n.start) demo.noteOff(notes[i-1].end, 0, notes[i-1].pitch);
+            }
+        }
+    }
+    std::sort(previewEvents.begin(), previewEvents.begin() + previewCount,
+              [](auto a, auto b) { return a.sample < b.sample; });
 }
 
 void SoundFontEngine::releasePedal(int channel)
@@ -391,11 +442,22 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
     {
         while (end > position)
         {
-            const int length = auditionSamples ? std::min(auditionSamples, end - position) : end - position;
+            int length = end - position;
+            if (previewIndex < previewCount)
+            {
+                const auto& event = previewEvents[previewIndex];
+                if (event.sample == previewPosition)
+                {
+                    if (event.velocity) synth->fluid_synth_noteon(synth->handle, 16, event.pitch, event.velocity);
+                    else synth->fluid_synth_noteoff(synth->handle, 16, event.pitch);
+                    ++previewIndex;
+                    continue;
+                }
+                length = std::min(length, event.sample - previewPosition);
+                previewPosition += length;
+            }
             synth->fluid_synth_write_float(synth->handle, length, left, position, 1, right, position, 1);
             position += length;
-            if (auditionSamples > 0 && (auditionSamples -= length) == 0)
-                synth->fluid_synth_noteoff(synth->handle, 16, 60);
         }
     };
 
@@ -547,7 +609,7 @@ void SoundFontEngine::reset()
     lastBrightness = lastRelease = -101;
     pedals = {};
     pedalClock = 0;
-    auditionSamples = 0;
+    previewCount = previewIndex = 0;
     performance.reset();
     if (synth == nullptr)
         return;

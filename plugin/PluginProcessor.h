@@ -66,6 +66,11 @@ public:
     void audition(uint64_t selection) { auditionRequest.store(selection); }
     SoundFontStatus getSoundFontStatus(PerformanceSettings* saved = nullptr, PerformanceSettings* effective = nullptr) const;
     bool patchPerformance(uint64_t selection, const PerformancePatch& patch, bool fromEditor = false);
+    void autoPreview(uint64_t selection, bool assist = false)
+    {
+        if (selection && autoAudition.load() && !transportPlaying.load())
+            automaticRequest.store(selection | (assist ? assistFlag : 0));
+    }
     bool requestAudition(uint64_t selection);
     bool requestPreset(uint32_t generation, uint32_t key);
     bool hasAppliedSelection(uint64_t selection) const;
@@ -114,6 +119,10 @@ private:
     std::atomic<uint64_t> wantedSelection { 0 }, appliedSelection { 0 };
     std::atomic<uint64_t> performanceOptions { (100 << 8) | (100 << 16) | (24 << 24) | (100ull << 32) | (100ull << 40) | (100ull << 48) };
     SoundFontEngine* active = nullptr;
+    // Program occupies only bits 0..6 of the packed bank/program key.
+    static constexpr uint64_t assistFlag = 1ull << 8;
+    std::atomic<uint64_t> automaticRequest { 0 };
+    bool automaticVoice = false;
     std::atomic<uint64_t> auditionRequest { 0 };
     bool relinking = false;
     std::atomic<bool> resetRequested { false };

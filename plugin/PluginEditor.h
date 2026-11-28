@@ -38,6 +38,8 @@ private:
     void envelopeGesture(bool starting);
     void mouseDrag(const juce::MouseEvent&) override;
     void mouseDoubleClick(const juce::MouseEvent&) override;
+    uint64_t knobSelection = 0;
+    bool knobChanged = false, envelopeChanged = false;
     int draggedPoint = -1;
     uint64_t draggedSelection = 0;
     PerformanceSettings previewSettings;

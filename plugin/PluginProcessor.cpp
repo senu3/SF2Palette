@@ -140,7 +140,26 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
         {
             const auto settings = getPerformanceSettings();
             const auto audition = auditionRequest.exchange(0);
-            if (audition && audition == appliedSelection.load() && audition == wanted) active->audition();
+            const auto automatic = automaticRequest.exchange(0);
+            const bool allowAutomatic = autoAudition.load() && !playing;
+            if (automaticVoice && !allowAutomatic)
+            {
+                active->stopAudition();
+                automaticVoice = false;
+            }
+            if (appliedSelection.load() == wanted && wanted)
+            {
+                if (audition == wanted)
+                {
+                    active->audition(false, settings);
+                    automaticVoice = false;
+                }
+                else if (allowAutomatic && (automatic & ~assistFlag) == wanted)
+                {
+                    active->audition((automatic & assistFlag) != 0, settings);
+                    automaticVoice = true;
+                }
+            }
             active->render(audio, midi, settings, std::nullopt);
         }
     }

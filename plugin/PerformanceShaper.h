@@ -32,6 +32,16 @@ inline int pianoHoldSamples(double rate, PerformanceSettings settings)
     return static_cast<int>(rate * 0.003 * settings.strength + 0.5);
 }
 
+namespace AssistExample
+{
+struct Note { int pitch, start, end; const char* label; };
+inline constexpr std::array<Note, 5> strings {{{60,0,140,"Start"}, {62,240,410,"Detached"}, {60,540,810,"Detached"},
+                                               {62,780,1040,"Legato"}, {74,1020,1200,"Leap"}}};
+inline constexpr std::array<Note, 5> winds {{{60,0,230,"Start"}, {62,220,450,"Legato"}, {64,440,670,"Legato"},
+                                             {72,660,810,"Leap"}, {67,1190,1330,"After rest"}}};
+inline constexpr std::array<int, 6> guitar {40, 47, 52, 56, 59, 64};
+}
+
 struct PerformanceBeat
 {
     double quarterNotes;

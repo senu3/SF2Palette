@@ -123,15 +123,33 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         }
         knob.setDoubleClickReturnValue(true, 0);
         knob.setColour(juce::Slider::rotarySliderFillColourId, accent);
-        knob.onDragStart = [this, i] { instrument.parameterGesture(performanceParameters[i].member, true); };
-        knob.onDragEnd = [this, i] { instrument.parameterGesture(performanceParameters[i].member, false); };
+        knob.onDragStart = [this, i]
+        {
+            knobSelection = status.selection;
+            knobChanged = false;
+            instrument.parameterGesture(performanceParameters[i].member, true);
+        };
+        knob.onDragEnd = [this, i]
+        {
+            instrument.parameterGesture(performanceParameters[i].member, false);
+            if (knobChanged) instrument.autoPreview(knobSelection, i == 0);
+            knobSelection = 0;
+            knobChanged = false;
+        };
         knob.onValueChange = [this, i]
         {
             auto settings = instrument.getPerformanceSettings();
             const int value = static_cast<int>(knobs[i].getValue());
             const auto member = performanceParameters[i].member;
+            const bool preview = settings.*member != value
+                && (member == &PerformanceSettings::strength || member == &PerformanceSettings::release);
             settings.*member = value;
             instrument.setPerformanceSettings(settings, status.selection, member == &PerformanceSettings::strength);
+            if (preview)
+            {
+                if (knobSelection) knobChanged = true;
+                else instrument.autoPreview(status.selection, i == 0);
+            }
             syncPerformanceControls();
         };
         auto& label = knobLabels[i];
@@ -190,21 +208,24 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
                 || field == &PerformanceSettings::sustain || field == &PerformanceSettings::release)
                 patch.values[i] = 0;
         }
-        instrument.patchPerformance(status.selection, patch, true);
+        const auto before = instrument.getPerformanceSettings();
+        if (instrument.patchPerformance(status.selection, patch, true)
+            && (before.attack || before.decay || before.sustain || before.release))
+            instrument.autoPreview(status.selection);
         syncPerformanceControls();
     };
     addChildComponent(resetEnvelopeButton);
     auditionButton.setClickingTogglesState(true);
     auditionButton.setToggleState(instrument.autoAudition.load(), juce::dontSendNotification);
     auditionButton.setTitle("Auto Audition");
-    auditionButton.setTooltip("Play presets as you select them. Double-click a preset to hear it again.");
+    auditionButton.setTooltip("Preview presets, Assist Amount and envelope edits while stopped. Double-click a preset to replay.");
     auditionButton.setColour(juce::TextButton::textColourOffId, muted);
     auditionButton.setColour(juce::TextButton::textColourOnId, accent);
     auditionButton.onClick = [this]
     {
         instrument.autoAudition.store(auditionButton.getToggleState());
         pendingAudition = 0;
-        if (auditionButton.getToggleState()) instrument.audition(status.selection);
+        if (auditionButton.getToggleState()) instrument.autoPreview(status.selection);
     };
     addAndMakeVisible(auditionButton);
     feelProfile.addItemList({ "Assist: Auto", "Assist: Off", "Assist: Piano", "Assist: Strings", "Assist: Winds", "Assist: Guitar" }, 1);
@@ -346,12 +367,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         const bool strings = family == InstrumentFamily::strings;
         heading(strings ? "Strings  /  Detached and connected" : "Winds  /  Breath and legato");
         line("Velocity change  /  Input 80", 19, 13, graphMuted);
-        struct Event { int pitch, start, end; const char* label; };
-        const std::array<Event, 5> notes = strings
-            ? std::array<Event, 5>{{{60,0,140,"Start"}, {62,240,410,"Detached"}, {60,540,810,"Detached"},
-                                    {62,780,1040,"Legato"}, {74,1020,1200,"Leap"}}}
-            : std::array<Event, 5>{{{60,0,230,"Start"}, {62,220,450,"Legato"}, {64,440,670,"Legato"},
-                                    {72,660,810,"Leap"}, {67,1190,1330,"After rest"}}};
+        const auto& notes = strings ? AssistExample::strings : AssistExample::winds;
         // Use milliseconds as sample offsets for this isolated 1 kHz simulation.
         demo.beginBlock(previewSettings, 1000, std::nullopt);
         auto plot = body.reduced(4, 0);
@@ -391,7 +407,7 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
     line("Onset delay (ms)", 23, 13, graphMuted);
     constexpr int rate = 48000;
     demo.beginBlock(previewSettings, rate, std::nullopt);
-    constexpr int voicing[] = { 40, 47, 52, 56, 59, 64 };
+    const auto& voicing = AssistExample::guitar;
     constexpr int count = 6;
     std::array<double, count> values {};
     demo.beginChord(0, voicing[0], voicing[5], 0);
@@ -496,6 +512,7 @@ void SoundFontEditor::mouseDown(const juce::MouseEvent& e)
         const auto distance = points[i].getDistanceFrom(e.position);
         if (distance < nearest) { nearest = distance; draggedPoint = i; }
     }
+    envelopeChanged = false;
     draggedSelection = status.selection;
     envelopeGesture(true);
 }
@@ -511,6 +528,7 @@ void SoundFontEditor::envelopeGesture(bool starting)
 void SoundFontEditor::mouseUp(const juce::MouseEvent&)
 {
     envelopeGesture(false);
+    if (draggedPoint >= 0 && envelopeChanged) instrument.autoPreview(draggedSelection);
     draggedPoint = -1;
 }
 
@@ -525,6 +543,8 @@ void SoundFontEditor::mouseDrag(const juce::MouseEvent& e)
     if (draggedPoint == 1 || draggedPoint == 2)
         s.sustain = sustainAxis.valueAt((e.position.y - r.getY()) / r.getHeight());
     if (draggedPoint == 3) s.release = releaseFromOff.valueAt(x - noteOffPosition);
+    envelopeChanged |= s.attack != previewSettings.attack || s.decay != previewSettings.decay
+                    || s.sustain != previewSettings.sustain || s.release != previewSettings.release;
     instrument.setPerformanceSettings(s, draggedSelection, false);
     syncPerformanceControls();
 }
@@ -537,6 +557,8 @@ void SoundFontEditor::mouseDoubleClick(const juce::MouseEvent&)
     if (draggedPoint == 1) s.decay = 0;
     if (draggedPoint == 1 || draggedPoint == 2) s.sustain = 0;
     if (draggedPoint == 3) s.release = 0;
+    envelopeChanged |= s.attack != previewSettings.attack || s.decay != previewSettings.decay
+                    || s.sustain != previewSettings.sustain || s.release != previewSettings.release;
     instrument.setPerformanceSettings(s, draggedSelection, false);
     syncPerformanceControls();
 }
@@ -602,7 +624,7 @@ void SoundFontEditor::timerCallback()
     if (pendingAudition && juce::Time::getMillisecondCounterHiRes() >= auditionDue)
     {
         if (!status.loading && status.selection == pendingAudition && auditionButton.getToggleState())
-            instrument.audition(pendingAudition);
+            instrument.autoPreview(pendingAudition);
         pendingAudition = 0;
     }
     const auto connectionText = "MCP: " + instrument.getConnectionStatus();
