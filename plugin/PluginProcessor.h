@@ -43,7 +43,8 @@ class SoundFontProcessor final : public juce::AudioProcessor, private juce::Asyn
 public:
     struct SoundFontStatus
     {
-        juce::String fileName, error;
+        juce::String fileName, filePath, trackName, error;
+        size_t loadId = 0;
         std::shared_ptr<const std::vector<SoundFontPreset>> presets;
         uint64_t selection = 0;
         bool loading = false, needsLocate = false;
@@ -61,8 +62,9 @@ public:
     SoundFontProcessor();
     ~SoundFontProcessor() override;
 
-    void openSoundFont(const juce::File& file, bool locate = false);
-    std::atomic<bool> autoAudition { false };
+    void updateTrackProperties(const TrackProperties&) override;
+    size_t openSoundFont(const juce::File& file, bool locate = false);
+    std::atomic<bool> autoAudition { true };
     void audition(uint64_t selection) { auditionRequest.store(selection); }
     SoundFontStatus getSoundFontStatus(PerformanceSettings* saved = nullptr, PerformanceSettings* effective = nullptr) const;
     bool patchPerformance(uint64_t selection, const PerformancePatch& patch, bool fromEditor = false);

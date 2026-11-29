@@ -166,16 +166,23 @@ void SoundFontProcessor::processBlock(juce::AudioBuffer<float>& audio, juce::Mid
     midi.clear();
 }
 
-void SoundFontProcessor::openSoundFont(const juce::File& file, bool locate)
+void SoundFontProcessor::updateTrackProperties(const TrackProperties& properties)
 {
     std::lock_guard lock(controlMutex);
-    if (locate && !status.needsLocate) return;
+    status.trackName = properties.name.value_or(juce::String());
+}
+
+size_t SoundFontProcessor::openSoundFont(const juce::File& file, bool locate)
+{
+    std::lock_guard lock(controlMutex);
+    if (locate && !status.needsLocate) return 0;
     relinking = locate;
     requestedPath = file.getFullPathName();
     requestedPreset = locate ? savedPreset : std::nullopt;
     restoring = false;
     notifyOnLoad = true;
     scheduleLoad();
+    return status.loadId;
 }
 
 SoundFontProcessor::SoundFontStatus SoundFontProcessor::getSoundFontStatus(PerformanceSettings* saved, PerformanceSettings* effective) const
@@ -347,7 +354,7 @@ bool SoundFontProcessor::patchPerformance(uint64_t selection, const PerformanceP
 
 void SoundFontProcessor::scheduleLoad()
 {
-    ++requestedVersion;
+    status.loadId = ++requestedVersion;
     status.loading = true;
     status.error.clear();
     workChanged.notify_all();
@@ -420,6 +427,7 @@ void SoundFontProcessor::loadOnWorker()
         if (engine)
         {
             status.fileName = activeFile.getFileName();
+            status.filePath = activeFile.getFullPathName();
             status.presets = engine->presets;
             engine->generation = ++nextGeneration;
             status.selection = engine->presets ? selectionFor(engine->generation, engine->selectedKey) : 0;

@@ -15,7 +15,7 @@ MCP クライアントに stdio サーバーとして登録する。次は `mcpS
 ```json
 {
   "mcpServers": {
-    "soundfont": {
+    "sf2palette": {
       "command": "C:/path/to/SF2Palette/mcp-server/.venv/Scripts/python.exe",
       "args": ["C:/path/to/SF2Palette/mcp-server/server.py"]
     }
@@ -23,10 +23,14 @@ MCP クライアントに stdio サーバーとして登録する。次は `mcpS
 }
 ```
 
+登録後はクライアントを再接続し、AIから `sf2palette` の `list_instances` を呼べることを確認する。DAWでSF2Paletteを開くと応答の `instances` に対象が現れる。ツール自体が見つからない場合は登録内容とサーバーの起動ログを確認する。
+
 ## 音色を選ぶ
 
-1. `list_instances` を呼び、操作する `instance_id` を特定する。対象を絞れない場合は対象トラックのプラグインにある **Copy ID** の値を照合する。DAW がインスタンスを作り直すと ID が変わるため取り直す。
-2. SoundFont の読み込みが必要なら `load_soundfont` に `instance_id` と SF2 / SF3 ファイルのローカルドライブ上の絶対パス `file_path` を渡す。受け付け後は `get_current_state` で `loading` が `false`、`error` が空、`soundfont` が目的のファイル名であることを確認する。
+DAWでSF2Paletteを検出したら、SoundFontと音色の操作には専用の `sf2palette` ツールを使う。読み込み結果は応答で確認できる。
+
+1. `list_instances` で対象の `instance_id` を得る。DAWが通知したトラック名は `track_name` に入る。トラック番号しか分からない場合はDAW側で名前を取得して照合する。名前が空・重複などで対象を特定できない場合は **Copy ID** で照合する。列挙順はトラック番号を表さない。
+2. `load_soundfont(instance_id, file_path)` にローカルドライブの絶対パスを渡す。既定で最大5秒を目安に待機し、`load_status` が `ready` なら応答の `file_path` と `preset` で結果を確認できる。`loading` の場合は再送せず `get_current_state` で同じ `load_id` の `loading` が false になったら `error` と `file_path` を確認する。`failed` は失敗、`superseded` は別の読み込みへの置き換えを表す。待機時間は `timeout_seconds`（0〜30秒）で変更でき、`wait=false` なら受付時に戻る。
 3. `get_presets` で候補を取得し、目的の音色の `bank` と `program` を `select_preset` に渡す。Bank / Program は返ってきた 0 始まりの値を使う。
 4. `preset_applied: true` で音声処理への反映を確認する。DAW が停止中の場合は反映が次の再生まで保留されることがある。再生後に `get_current_state` で選んだ音色と `preset_applied` を確認する。
 

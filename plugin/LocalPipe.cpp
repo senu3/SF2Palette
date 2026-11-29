@@ -223,10 +223,11 @@ juce::var LocalPipe::dispatch(const juce::var& request)
         const auto& path = object->getProperty("file_path");
         if (!path.isString() || !localSoundFontPath(path.toString()))
             return failure("Use an absolute path to an SF2 or SF3 file on a local drive.");
-        instrument.openSoundFont(juce::File(path.toString()));
+        const auto loadId = instrument.openSoundFont(juce::File(path.toString()));
         auto result = juce::DynamicObject::Ptr(new juce::DynamicObject());
         result->setProperty("instance_id", instanceId);
         result->setProperty("accepted", true);
+        result->setProperty("load_id", static_cast<juce::int64>(loadId));
         result->setProperty("load_status", "loading");
         return result.get();
     }
@@ -297,6 +298,9 @@ juce::var LocalPipe::dispatch(const juce::var& request)
     result->setProperty("plugin_name", instrument.getName());
     result->setProperty("connection", "available");
     result->setProperty("soundfont", current.fileName);
+    result->setProperty("file_path", current.filePath);
+    result->setProperty("track_name", current.trackName);
+    result->setProperty("load_id", static_cast<juce::int64>(current.loadId));
     result->setProperty("loading", current.loading);
     result->setProperty("error", current.error);
     const bool applied = instrument.hasAppliedSelection(current.selection);

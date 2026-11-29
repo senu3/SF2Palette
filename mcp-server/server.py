@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import time
+
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -7,7 +9,13 @@ from mcp.server.fastmcp import FastMCP
 
 import ipc_client
 
-server = FastMCP("SF2Palette MCP Server")
+server = FastMCP("SF2Palette MCP Server", instructions=(
+    "Use these tools when a DAW such as REAPER contains SF2Palette and the user wants to "
+    "load a .sf2/.sf3 file or choose a preset. Discover the instance with list_instances, "
+    "match the host track name or Copy ID, then call load_soundfont with the absolute path. "
+    "Use the returned file_path and preset to verify the result without inspecting the GUI. "
+    "If multiple instances match, ask for Copy ID before changing one."
+))
 
 
 def _request(instance_id: str, method: str, **arguments) -> dict[str, Any]:
@@ -19,7 +27,7 @@ def _request(instance_id: str, method: str, **arguments) -> dict[str, Any]:
 
 @server.tool()
 def list_instances() -> dict[str, list[dict[str, Any]]]:
-    """List the currently available SF2Palette plug-in instances in local DAWs."""
+    """Find SF2Palette instances in REAPER or other local DAWs. Match track_name (if supplied by the host) or Copy ID; list order is not track order."""
     return {"instances": ipc_client.list_instances()}
 
 
@@ -45,9 +53,29 @@ def select_preset(instance_id: str, bank: int, program: int) -> dict[str, Any]:
 
 
 @server.tool()
-def load_soundfont(instance_id: str, file_path: str) -> dict[str, Any]:
-    """Queue an SF2 or SF3 load from a local path. Poll get_current_state for the result."""
-    return _request(instance_id, "load_soundfont", file_path=file_path)
+def load_soundfont(instance_id: str, file_path: str, wait: bool = True,
+                   timeout_seconds: Annotated[float, Field(ge=0, le=30)] = 5.0) -> dict[str, Any]:
+    """Open a .sf2/.sf3 by absolute local path in the selected SF2Palette DAW instance.
+    By default wait for the loaded file_path and preset. On timeout or wait=False, poll
+    get_current_state and match load_id. Never retry a load just because it is still loading.
+    """
+    queued = _request(instance_id, "load_soundfont", file_path=file_path)
+    if not queued.get("accepted") or not wait or "load_id" not in queued:
+        return queued
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        state = _request(instance_id, "get_current_state")
+        if state.get("success") is False:
+            return {**queued, "status_error": state["error"]}
+        if state.get("load_id") != queued["load_id"]:
+            return {**queued, "success": False, "load_status": "superseded",
+                    "error": "Another load replaced this request."}
+        if not state["loading"]:
+            success = not state["error"] and bool(state["file_path"])
+            return {**state, "accepted": True, "success": success,
+                    "load_status": "ready" if success else "failed"}
+        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+    return queued
 
 
 Offset = Annotated[int, Field(ge=-100, le=100)]
