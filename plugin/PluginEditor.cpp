@@ -743,6 +743,8 @@ void SoundFontEditor::filterPresets()
     }
     presetList.updateContent();
     syncSelectedRow();
+    // The same row components can now represent different presets.
+    presetList.repaint();
 }
 
 void SoundFontEditor::syncSelectedRow()
