@@ -29,10 +29,23 @@ MCP クライアントに stdio サーバーとして登録する。次は `mcpS
 
 DAWでSF2Paletteを検出したら、SoundFontと音色の操作には専用の `sf2palette` ツールを使う。読み込み結果は応答で確認できる。
 
-1. `list_instances` で対象の `instance_id` を得る。DAWが通知したトラック名は `track_name` に入る。トラック番号しか分からない場合はDAW側で名前を取得して照合する。名前が空・重複などで対象を特定できない場合は **Copy ID** で照合する。列挙順はトラック番号を表さない。
+1. REAPER では対象トラックの FX を選び、下記のヘルパーでその FX の instance_id を取得する。同一トラックに複数ある場合は FX スロットまたは FX GUID で区別する。対象 FX を特定できない場合だけ操作前に確認する。他の DAW や旧版では対象 FX の **Copy ID** を使う。
 2. `load_soundfont(instance_id, file_path)` にローカルドライブの絶対パスを渡す。既定で最大5秒を目安に待機し、`load_status` が `ready` なら応答の `file_path` と `preset` で結果を確認できる。`loading` の場合は再送せず `get_current_state` で同じ `load_id` の `loading` が false になったら `error` と `file_path` を確認する。`failed` は失敗、`superseded` は別の読み込みへの置き換えを表す。待機時間は `timeout_seconds`（0〜30秒）で変更でき、`wait=false` なら受付時に戻る。
 3. `get_presets` で候補を取得し、目的の音色の `bank` と `program` を `select_preset` に渡す。Bank / Program は返ってきた 0 始まりの値を使う。
 4. `preset_applied: true` で音声処理への反映を確認する。DAW が停止中の場合は反映が次の再生まで保留されることがある。再生後に `get_current_state` で選んだ音色と `preset_applied` を確認する。
+
+### REAPER のトラックと FX を指定する
+
+ReaScript を実行できる連携では、次の Lua で現在のプロジェクトのトラック1・先頭 FX の ID を取得できる。パスは登録時のサーバーフォルダーに合わせる。[照合用ヘルパー](../mcp-server/reaper_instance_id.lua)
+
+```lua
+local resolve = dofile([[C:/path/to/SF2Palette/mcp-server/reaper_instance_id.lua]])
+local track = reaper.GetTrack(0, 0) -- トラック1
+local instance_id = assert(resolve(track, 0)) -- FXスロット1
+return instance_id
+```
+
+取得した ID をそのまま MCP の操作に渡す。トラック名・音色名・列挙順で推測する必要はない。プロジェクトを開き直した場合や FX を作り直した場合は再取得する。ヘルパーはオンラインの FX から現在の状態を読み取る。保存済み RPP の ID は照合に使わない。
 
 ## 操作に使うツール
 

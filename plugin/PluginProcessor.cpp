@@ -486,6 +486,8 @@ void SoundFontProcessor::getStateInformation(juce::MemoryBlock& destination)
 {
     juce::XmlElement state("SoundFontMCP");
     state.setAttribute("version", 5);
+    // Read by REAPER from a live FX chunk. Never restore a previous instance ID.
+    state.setAttribute("sf2paletteInstanceId", getInstanceId());
     {
         std::lock_guard lock(controlMutex);
         state.setAttribute("performanceStrength", savedSettings().strength);

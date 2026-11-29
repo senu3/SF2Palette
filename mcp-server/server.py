@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import time
+from pathlib import Path
 
 from typing import Annotated, Any, Literal
 
@@ -12,9 +13,13 @@ import ipc_client
 server = FastMCP("SF2Palette MCP Server", instructions=(
     "Use these tools when a DAW such as REAPER contains SF2Palette and the user wants to "
     "load a .sf2/.sf3 file or choose a preset. Discover the instance with list_instances, "
-    "match the host track name or Copy ID, then call load_soundfont with the absolute path. "
+    "in REAPER use the following Lua helper on the target online track FX. "
+    f"local resolve = dofile([[{Path(__file__).resolve().with_name('reaper_instance_id.lua').as_posix()}]]); "
+    "return assert(resolve(track, fxIndex)). Track and FX indexes in ReaScript are zero-based. "
+    "If several SF2Palette FX are on the target track, identify the intended slot or ask. "
+    "Call load_soundfont with the resolved ID and the absolute SoundFont path. "
     "Use the returned file_path and preset to verify the result without inspecting the GUI. "
-    "If multiple instances match, ask for Copy ID before changing one."
+    "Never infer a track from list order, preset, or track name alone. If live FX identification is unavailable, use Copy ID."
 ))
 
 
@@ -27,7 +32,7 @@ def _request(instance_id: str, method: str, **arguments) -> dict[str, Any]:
 
 @server.tool()
 def list_instances() -> dict[str, list[dict[str, Any]]]:
-    """Find SF2Palette instances in REAPER or other local DAWs. Match track_name (if supplied by the host) or Copy ID; list order is not track order."""
+    """Find SF2Palette instances in REAPER or other local DAWs. Match the live target FX sf2paletteInstanceId or Copy ID. Track names are informational."""
     return {"instances": ipc_client.list_instances()}
 
 
