@@ -2,17 +2,16 @@
 
 SF2Palette は SoundFont（SF2 / SF3）を読み込んで MIDI で演奏できるオープンソースの VST3 音源です。
 
-## 主な機能
+[![Download](https://img.shields.io/static/v1?label=Download&message=Latest&color=0078D4&style=for-the-badge&logo=github&logoColor=white)](https://github.com/senu3/SF2Palette/releases/tag/v0.1.0)
 
-- SoundFont 読み込み（RIFFサイズ不一致時も補正して読み込み）
-- AIエージェントによる操作（ローカルAPI、MCPサーバー対応）
-- ADSRエンベロープの調整
-- ピアノ・弦楽器・管楽器・ギターの自動演奏補正機能つき
+<img width="952" height="538" alt="image" src="https://github.com/user-attachments/assets/352fe315-0c0e-441a-a56c-6d2c0af12ca6" />
+<img width="954" height="550" alt="image" src="https://github.com/user-attachments/assets/e49523c6-aceb-425c-a30b-f9998996c4b0" />
 
-
-## ダウンロード
-
-ダウンロードページで ZIP 形式の配布物を公開予定。
+  
+- SoundFont 読み込み（RIFFサイズ不一致時もエラー落ちしない）
+- AIエージェントが操作可能
+- ADSRエンベロープのドラッグ調整
+- ベタ打ちMIDI向けピアノ・弦楽器・管楽器・ギターの演奏補正機能つき
 
 ## インストール
 
@@ -27,9 +26,13 @@ MCPを用いて操作する場合は、Python 3.11 以上と `uv` がある環�
 ```powershell
 uv sync --project mcp-server --locked
 ```
-[AI エージェント向け簡易説明書](docs/AI_AGENT_GUIDE.md) をAIに渡すとスムーズに進みます。
-
+[AI エージェント向け簡易説明書](docs/AI_AGENT_GUIDE.md) をAIに渡すとスムーズに進みます。  
 MCP未登録でもローカルAPIからある程度操作は可能です。
+
+## AIエージェントへの指示例
+- トラック1を「Grand Pianos.sf2」の最初のピアノに変えて。トラック2は2番目のピアノにして。
+- 今読み込んでいるSoundFontから Strings を含む音色を探して、候補を3つ教えて。
+- 今の音色のReleaseを基準から+40%にして、一度試聴して。
 
 ## ライセンス
 
