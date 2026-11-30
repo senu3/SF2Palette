@@ -228,7 +228,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
         if (auditionButton.getToggleState()) instrument.autoPreview(status.selection);
     };
     addAndMakeVisible(auditionButton);
-    feelProfile.addItemList({ "Assist: Auto", "Assist: Off", "Assist: Piano", "Assist: Strings", "Assist: Winds", "Assist: Guitar" }, 1);
+    feelProfile.addItemList({ "Assist: Auto", "Assist: Off", "Assist: Piano", "Assist: Strings", "Assist: Winds", "Assist: Guitar", "Assist: Synth Lead" }, 1);
     feelProfile.setTitle("Performance Assist type for this preset");
     feelProfile.setTooltip("Applies to playback and is saved for this preset.");
     feelProfile.onChange = [this]
@@ -325,6 +325,23 @@ void SoundFontEditor::paintPreview(juce::Graphics& g, juce::Rectangle<int> area)
         g.drawText(label, item.withTrimmedLeft(18), juce::Justification::centredLeft);
     };
     body.removeFromTop(2);
+    if (family == InstrumentFamily::synthLead)
+    {
+        heading("Synth Lead  /  Filter attack");
+        line("Brightness at note onset", 22, 13, graphMuted);
+        const auto plot = body.reduced(8, 12).toFloat();
+        juce::Path curve;
+        for (int i = 0; i <= 100; ++i)
+        {
+            const float t = i / 100.0f;
+            const float y = plot.getBottom() - plot.getHeight() * leadAttackShape(t, previewSettings.strength);
+            if (i == 0) curve.startNewSubPath(plot.getX(), y);
+            else curve.lineTo(plot.getX() + plot.getWidth() * t, y);
+        }
+        g.setColour(graphAccent);
+        g.strokePath(curve, juce::PathStrokeType(2));
+        return;
+    }
     if (family == InstrumentFamily::piano)
     {
         heading("Piano  /  Pedal comparison");

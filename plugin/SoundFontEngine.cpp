@@ -105,6 +105,8 @@ InstrumentFamily classifyPreset(const SoundFontPreset& preset, bool useGmFallbac
     if (preset.drumKit || preset.name.startsWithIgnoreCase("harp")
         || contains({ "pizz", "tremolo strings", "harpsichord" }))
         return InstrumentFamily::other;
+    if (contains({ "lead" }) || (useGmFallback && preset.bank == 0 && preset.program >= 80 && preset.program <= 87))
+        return InstrumentFamily::synthLead;
     if (contains({ "piano", "pianoforte" }))
         return InstrumentFamily::piano;
     if (contains({ "guitar" }))
@@ -160,6 +162,8 @@ struct SoundFontEngine::Synth
         X(fluid_preset_get_banknum) X(fluid_preset_get_num) X(fluid_preset_get_name) \
         X(fluid_synth_program_select) X(fluid_synth_write_float) \
         X(fluid_synth_start) X(fluid_synth_get_voicelist) X(fluid_voice_gen_get) X(fluid_voice_get_actual_key) \
+        X(fluid_voice_get_id) X(fluid_voice_get_key) X(fluid_voice_get_channel) X(fluid_voice_is_on) \
+        X(fluid_voice_gen_set) X(fluid_voice_update_param) X(fluid_voice_is_playing) X(fluid_synth_get_polyphony) X(fluid_synth_get_active_voice_count) \
         X(fluid_synth_noteoff) X(fluid_synth_noteon) X(fluid_synth_cc) \
         X(fluid_synth_set_gen) X(fluid_synth_pitch_bend) X(fluid_synth_all_sounds_off)
 
@@ -185,6 +189,60 @@ struct SoundFontEngine::Synth
     fluid_settings_t* settings = nullptr;
     fluid_synth_t* handle = nullptr;
     int soundFontId = FLUID_FAILED;
+
+    struct LeadVoice
+    {
+        fluid_voice_t* voice;
+        unsigned id;
+        int64_t start;
+        float cutoff, resonance;
+    };
+    std::vector<fluid_voice_t*> voiceList;
+    std::vector<LeadVoice> attacks;
+    int leadStrength = 0;
+    int64_t clock = 0, nextUpdate = 0;
+
+    void noteOn(int channel, int key, int velocity)
+    {
+        if (fluid_synth_noteon(handle, channel, key, velocity) != FLUID_OK || leadStrength == 0) return;
+        fluid_synth_get_voicelist(handle, voiceList.data(), static_cast<int>(voiceList.size()), -1);
+        for (auto* voice : voiceList)
+        {
+            if (!voice) break;
+            if (!fluid_voice_is_on(voice) || fluid_voice_get_channel(voice) != channel
+                || fluid_voice_get_key(voice) != key) continue;
+            auto slot = std::find_if(attacks.begin(), attacks.end(),
+                [voice](const LeadVoice& attack) { return attack.voice == voice; });
+            const auto id = fluid_voice_get_id(voice);
+            if (slot != attacks.end() && slot->id == id) continue;
+            LeadVoice attack { voice, id, clock, fluid_voice_gen_get(voice, GEN_FILTERFC),
+                                fluid_voice_gen_get(voice, GEN_FILTERQ) };
+            if (slot == attacks.end()) attacks.push_back(attack);
+            else *slot = attack;
+        }
+        nextUpdate = clock;
+    }
+
+    void updateAttacks(double rate)
+    {
+        attacks.erase(std::remove_if(attacks.begin(), attacks.end(), [&](const LeadVoice& attack)
+        {
+            auto* voice = attack.voice;
+            if (fluid_voice_get_id(voice) != attack.id || !fluid_voice_is_playing(voice)) return true;
+            const float progress = std::min(1.0f, static_cast<float>((clock - attack.start) / (rate * leadAttackSeconds)));
+            const float depth = leadAttackShape(progress, leadStrength);
+            // Open darker filters. For already-open filters, place a resonant peak in the presence range.
+            const float peak = std::min(attack.cutoff + 4200.0f, 11500.0f - 600.0f * progress);
+            fluid_voice_gen_set(voice, GEN_FILTERFC, attack.cutoff + depth * (peak - attack.cutoff));
+            fluid_voice_gen_set(voice, GEN_FILTERQ, attack.resonance + depth * 225.0f);
+            fluid_voice_update_param(voice, GEN_FILTERFC);
+            fluid_voice_update_param(voice, GEN_FILTERQ);
+            return depth == 0;
+        }), attacks.end());
+        // Leaving a synth API call flushes queued voice parameter updates to the renderer.
+        fluid_synth_get_active_voice_count(handle);
+        nextUpdate = clock + 64;
+    }
 
     ~Synth()
     {
@@ -313,6 +371,8 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
         entry.family = classifyPreset(entry, entries->size() > 1);
     }
 
+    engine->voiceList.resize(engine->fluid_synth_get_polyphony(engine->handle));
+    engine->attacks.reserve(engine->voiceList.size());
     synth = std::move(engine);
     presets = entries;
     const auto* preferred = preferredPreset ? findPreset(*entries, *preferredPreset) : nullptr;
@@ -374,7 +434,7 @@ void SoundFontEngine::audition(bool assist, PerformanceSettings settings)
         for (int pitch : {60, 64, 67}) { add(0, pitch, 80); add(std::min(600, 450 + hold), pitch, 0); }
         for (int pitch : {65, 69, 72}) { add(600, pitch, 80); add(1050 + hold, pitch, 0); }
     }
-    else if (family == InstrumentFamily::other)
+    else if (family == InstrumentFamily::other || family == InstrumentFamily::synthLead)
     {
         add(0, auditionKey, auditionVelocity);
         add(650, auditionKey, 0);
@@ -429,6 +489,9 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
         return;
 
     const auto family = settings.familyFor(detectedFamily);
+    const int leadStrength = family == InstrumentFamily::synthLead ? settings.strength : 0;
+    if (leadStrength != synth->leadStrength) synth->nextUpdate = synth->clock;
+    synth->leadStrength = leadStrength;
     if (activeFamily != family)
     {
         for (int ch = 0; ch < 16; ++ch) releasePedal(ch);
@@ -470,14 +533,20 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
                 const auto& event = previewEvents[previewIndex];
                 if (event.sample == previewPosition)
                 {
-                    if (event.velocity) synth->fluid_synth_noteon(synth->handle, 16, event.pitch, event.velocity);
+                    if (event.velocity) synth->noteOn(16, event.pitch, event.velocity);
                     else synth->fluid_synth_noteoff(synth->handle, 16, event.pitch);
                     ++previewIndex;
                     continue;
                 }
                 length = std::min(length, event.sample - previewPosition);
-                previewPosition += length;
+
             }
+            if (!synth->attacks.empty() && synth->clock >= synth->nextUpdate)
+                synth->updateAttacks(sampleRate);
+            if (!synth->attacks.empty())
+                length = std::min(length, static_cast<int>(synth->nextUpdate - synth->clock));
+            if (previewIndex < previewCount) previewPosition += length;
+            synth->clock += length;
             synth->fluid_synth_write_float(synth->handle, length, left, position, 1, right, position, 1);
             position += length;
         }
@@ -510,7 +579,7 @@ void SoundFontEngine::render(juce::AudioBuffer<float>& audio, const juce::MidiBu
         while (const auto note = performance.takeBefore(before))
         {
             renderUpTo(performance.sampleOffset(*note));
-            synth->fluid_synth_noteon(synth->handle, note->channel, note->pitch, note->velocity);
+            synth->noteOn(note->channel, note->pitch, note->velocity);
         }
     };
 
@@ -604,7 +673,7 @@ void SoundFontEngine::handleMidi(const juce::MidiMessageMetadata& event, int sam
             }
             else if (const auto note = performance.noteOn(sample, channel, first, second))
             {
-                synth->fluid_synth_noteon(handle, channel, first, note->velocity);
+                synth->noteOn(channel, first, note->velocity);
             }
             break;
         case 0xb0:

@@ -12,7 +12,8 @@ enum class InstrumentFamily
     piano,
     strings,
     winds,
-    guitar
+    guitar,
+    synthLead
 };
 
 struct PerformanceSettings
@@ -30,6 +31,14 @@ struct PerformanceSettings
 inline int pianoHoldSamples(double rate, PerformanceSettings settings)
 {
     return static_cast<int>(rate * 0.003 * settings.strength + 0.5);
+}
+
+inline constexpr float leadAttackSeconds = 0.09f;
+inline float leadAttackShape(float progress, int strength)
+{
+    const float remaining = 1.0f - progress;
+    const float amount = strength / 100.0f;
+    return remaining * (2.0f - remaining) * amount * (0.5f + 0.5f * amount);
 }
 
 namespace AssistExample
@@ -62,7 +71,7 @@ public:
     void setFamily(InstrumentFamily instrumentFamily);
     void reset();
 
-    bool analysesChords() const { return amount > 0.0 && family != InstrumentFamily::other; }
+    bool analysesChords() const { return amount > 0.0 && family != InstrumentFamily::other && family != InstrumentFamily::synthLead; }
     bool strumsChords() const { return amount > 0.0 && family == InstrumentFamily::guitar; }
     void beginChord(int channel, int low, int high, int sample);
     std::optional<NoteOn> noteOn(int sample, int channel, int pitch, int velocity);

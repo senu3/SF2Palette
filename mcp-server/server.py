@@ -93,7 +93,7 @@ def set_performance_settings(
     brightness: Offset | None = None, release: Offset | None = None,
     volume_db: Annotated[int, Field(ge=-24, le=12)] | None = None,
     attack: Offset | None = None, decay: Offset | None = None, sustain: Offset | None = None,
-    profile: Literal["auto", "none", "piano", "strings", "winds", "guitar"] | None = None,
+    profile: Literal["auto", "none", "piano", "strings", "winds", "guitar", "synth_lead"] | None = None,
 ) -> dict[str, Any]:
     """Update specified settings using selection_id from get_current_state or select_preset.
     Auto feel strength is instance-wide. Other settings are remembered per preset.

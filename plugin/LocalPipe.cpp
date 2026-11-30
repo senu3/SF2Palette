@@ -78,7 +78,7 @@ juce::var describePreset(const SoundFontPreset& entry)
     return result.get();
 }
 
-constexpr const char* profileNames[] = { "auto", "none", "piano", "strings", "winds", "guitar" };
+constexpr const char* profileNames[] = { "auto", "none", "piano", "strings", "winds", "guitar", "synth_lead" };
 juce::var describeSettings(const PerformanceSettings& settings)
 {
     auto result = juce::DynamicObject::Ptr(new juce::DynamicObject());

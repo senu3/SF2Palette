@@ -550,7 +550,7 @@ void SoundFontProcessor::setStateInformation(const void* data, int length)
             juce::jlimit(-24, 12, entry->getIntAttribute("volumeDb")),
             juce::jlimit(-100, 100, entry->getIntAttribute("attack")),
             juce::jlimit(-100, 100, entry->getIntAttribute("decay")),
-            juce::jlimit(-100, 100, entry->getIntAttribute("sustain")), juce::jlimit(0, 5, entry->getIntAttribute("profile")) };
+            juce::jlimit(-100, 100, entry->getIntAttribute("sustain")), juce::jlimit(0, 6, entry->getIntAttribute("profile")) };
     }
 
     std::unique_lock lock(controlMutex);

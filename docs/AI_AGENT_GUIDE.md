@@ -64,7 +64,7 @@ return instance_id
 | 設定 | 指定できる値 |
 | --- | --- |
 | 補正の強さ `auto_feel`（画面の **Assist Amount**） | 整数 0〜100。0 で補正オフ。インスタンス全体に適用 |
-| 補正の種類 `profile` | `auto`、`none`（画面の **Assist: Off**）、`piano`、`strings`、`winds`、`guitar` |
+| 補正の種類 `profile` | `auto`、`none`（画面の **Assist: Off**）、`piano`、`strings`、`winds`、`guitar`、`synth_lead`（発音直後のフィルター変化） |
 | 音色とエンベロープの調整 `brightness`、`attack`、`decay`、`sustain`、`release` | 整数 −100〜100。0 が基準 |
 | 出力音量 `volume_db` | 整数 −24〜+12 dB |
 

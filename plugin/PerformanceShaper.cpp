@@ -67,6 +67,7 @@ std::optional<PerformanceShaper::NoteOn> PerformanceShaper::noteOn(int sample, i
         case InstrumentFamily::guitar:
             change = pitch == history.low && history.high > history.low ? 5 : 0;
             break;
+        case InstrumentFamily::synthLead:
         case InstrumentFamily::other:
             break;
     }
