@@ -4,12 +4,21 @@
 #include "PerformanceShaper.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 
+inline constexpr int auditionKey = 60, auditionVelocity = 80;
+
+struct VolumeEnvelope
+{
+    // SoundFont generator units: timecents for durations, centibels for sustain.
+    float delay, attack, hold, decay, sustain, release;
+};
+
 struct SoundFontPreset
 {
     int bank, program;
     juce::String name;
     InstrumentFamily family = InstrumentFamily::other;
     bool drumKit = false;
+    std::optional<VolumeEnvelope> envelope;
 
     uint32_t key() const { return (static_cast<uint32_t>(bank) << 16) | static_cast<uint32_t>(program); }
     juce::String address() const { return "Bank " + juce::String(bank) + " / Program " + juce::String(program); }

@@ -31,7 +31,7 @@ private:
     juce::TextButton previewTab { "Assist preview" }, envelopeTab { "ADSR" };
     juce::TextButton resetEnvelopeButton { "Reset" };
     juce::Rectangle<float> envelopePlot() const;
-    std::array<juce::Point<float>, 4> envelopePoints() const;
+    std::array<juce::Point<float>, 4> envelopePoints(float* delayEnd = nullptr, float* holdEnd = nullptr) const;
     void paintEnvelope(juce::Graphics&);
     void mouseDown(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
@@ -42,7 +42,7 @@ private:
     bool knobChanged = false, envelopeChanged = false;
     int draggedPoint = -1;
     uint64_t draggedSelection = 0;
-    PerformanceSettings previewSettings;
+    PerformanceSettings previewSettings, dragStartSettings;
     void refresh();
     void rebuildGroups();
     void rebuildPrograms();

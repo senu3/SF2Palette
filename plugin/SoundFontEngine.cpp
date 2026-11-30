@@ -159,6 +159,7 @@ struct SoundFontEngine::Synth
         X(fluid_sfont_iteration_start) X(fluid_sfont_iteration_next) \
         X(fluid_preset_get_banknum) X(fluid_preset_get_num) X(fluid_preset_get_name) \
         X(fluid_synth_program_select) X(fluid_synth_write_float) \
+        X(fluid_synth_start) X(fluid_synth_get_voicelist) X(fluid_voice_gen_get) X(fluid_voice_get_actual_key) \
         X(fluid_synth_noteoff) X(fluid_synth_noteon) X(fluid_synth_cc) \
         X(fluid_synth_set_gen) X(fluid_synth_pitch_bend) X(fluid_synth_all_sounds_off)
 
@@ -263,6 +264,27 @@ bool SoundFontEngine::load(const juce::File& file, std::optional<uint32_t> prefe
         {
             SoundFontPreset entry { candidateBank, candidateProgram,
                                     juce::String::fromUTF8(engine->fluid_preset_get_name(preset)) };
+            // Probe one audition voice on the load worker before publishing this engine.
+            // The unique ID excludes voices from earlier presets.
+            const int id = static_cast<int>(entries->size()) + 1;
+            if (engine->fluid_synth_start(engine->handle, id, preset, 0, 16, auditionKey, auditionVelocity) == FLUID_OK)
+            {
+                fluid_voice_t* voice = nullptr;
+                engine->fluid_synth_get_voicelist(engine->handle, &voice, 1, id);
+                if (voice)
+                {
+                    const auto gen = [&](int generator) { return engine->fluid_voice_gen_get(voice, generator); };
+                    const float keyDistance = 60.0f - engine->fluid_voice_get_actual_key(voice);
+                    entry.envelope = VolumeEnvelope {
+                        gen(GEN_VOLENVDELAY), gen(GEN_VOLENVATTACK),
+                        gen(GEN_VOLENVHOLD) + keyDistance * gen(GEN_KEYTOVOLENVHOLD),
+                        gen(GEN_VOLENVDECAY) + keyDistance * gen(GEN_KEYTOVOLENVDECAY),
+                        gen(GEN_VOLENVSUSTAIN), gen(GEN_VOLENVRELEASE) };
+                }
+            }
+            engine->fluid_synth_all_sounds_off(engine->handle, 16);
+            float silence[128];
+            engine->fluid_synth_write_float(engine->handle, 64, silence, 0, 2, silence, 1, 2);
             entries->push_back(std::move(entry));
         }
     }
@@ -354,8 +376,8 @@ void SoundFontEngine::audition(bool assist, PerformanceSettings settings)
     }
     else if (family == InstrumentFamily::other)
     {
-        add(0, 60, 80);
-        add(650, 60, 0);
+        add(0, auditionKey, auditionVelocity);
+        add(650, auditionKey, 0);
     }
     else
     {

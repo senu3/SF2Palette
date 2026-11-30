@@ -444,14 +444,48 @@ juce::Rectangle<float> SoundFontEditor::envelopePlot() const
     return previewBounds().withTrimmedTop(56).withTrimmedBottom(51).reduced(22, 0).toFloat();
 }
 
-std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints() const
+std::array<juce::Point<float>, 4> SoundFontEditor::envelopePoints(float* delayEnd, float* holdEnd) const
 {
     const auto r = envelopePlot();
     const auto& s = previewSettings;
+    const auto* preset = status.presets ? findPreset(*status.presets, status.presetKey()) : nullptr;
+    if (preset && preset->envelope)
+    {
+        const auto& base = *preset->envelope;
+        const auto seconds = [](float tc, float minimum, float maximum)
+        {
+            return std::exp2(juce::jlimit(minimum, maximum, tc) / 1200.0f);
+        };
+        const float level = juce::jlimit(0.0f, 1.0f, 1.0f - (base.sustain - s.sustain * 2.4f) / 1000.0f);
+        const float delay = seconds(base.delay, -12000, 5000);
+        const float hold = base.hold <= -32768 ? 0.0f : seconds(base.hold, -12000, 5000);
+        const auto attack = [&](int offset) { return seconds(base.attack + offset * 24.0f, -12000, 8000); };
+        const auto decay = [&](int offset) { return seconds(base.decay + offset * 24.0f, -12000, 8000); };
+        const auto release = [&](int offset) { return seconds(base.release + offset * 24.0f, -7200, 8000); };
+
+        // Compress long stages and reserve space between handles for very short ones.
+        // Use a fixed scale per preset so editing Release only moves the tail.
+        const auto span = [](float duration) { return std::log1p(duration / 0.02f); };
+        const float gap = std::min(30.0f, r.getWidth() * 0.09f);
+        const float scale = (r.getWidth() - 4 * gap) / (span(delay) + span(attack(100))
+            + span(hold) + span(decay(100)) + span(release(100)));
+        const float start = r.getX() + scale * span(delay);
+        const float peak = start + gap + scale * span(attack(s.attack));
+        const float held = peak + scale * span(hold);
+        const float knee = held + gap + scale * span(decay(s.decay) * (1.0f - level));
+        const float off = knee + gap;
+        const float end = off + gap + scale * span(release(s.release) * level);
+        const float y = r.getBottom() - level * r.getHeight();
+        if (delayEnd) *delayEnd = start;
+        if (holdEnd) *holdEnd = held;
+        return {{ {peak, r.getY()}, {knee, y}, {off, y}, {end, r.getBottom()} }};
+    }
     const float peak = r.getX() + r.getWidth() * attackAxis.position(s.attack);
     const float knee = peak + r.getWidth() * decayFromPeak.position(s.decay);
     const float level = r.getY() + r.getHeight() * sustainAxis.position(s.sustain);
     const float off = r.getX() + r.getWidth() * noteOffPosition;
+    if (delayEnd) *delayEnd = r.getX();
+    if (holdEnd) *holdEnd = peak;
     return {{ {peak, r.getY()}, {knee, level}, {off, level},
               {off + r.getWidth() * releaseFromOff.position(s.release), r.getBottom()} }};
 }
@@ -471,14 +505,18 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
         g.drawText("Load a SoundFont.", r.toNearestInt(), juce::Justification::centred);
         return;
     }
-    const auto points = envelopePoints();
+    float delayEnd, holdEnd;
+    const auto points = envelopePoints(&delayEnd, &holdEnd);
     g.setColour(muted);
     g.drawVerticalLine(juce::roundToInt(points[2].x), r.getY(), r.getBottom());
     g.setFont(type(12));
     g.drawText("Note off", (int)points[2].x-25, (int)r.getBottom()+3, 50, 16, juce::Justification::centred);
     juce::Path curve;
     curve.startNewSubPath(r.getBottomLeft());
-    for (auto pt : points) curve.lineTo(pt);
+    curve.lineTo(delayEnd, r.getBottom());
+    curve.lineTo(points[0]);
+    curve.lineTo(holdEnd, r.getY());
+    for (int i = 1; i < 4; ++i) curve.lineTo(points[i]);
     g.setColour(accent);
     g.strokePath(curve, juce::PathStrokeType(2));
     const char* labels[] = {"A","D/S","S","R"};
@@ -496,7 +534,9 @@ void SoundFontEditor::paintEnvelope(juce::Graphics& g)
     }
     const auto& s = previewSettings;
     g.setColour(muted);
-    g.drawText("Relative to preset   A " + juce::String(s.attack) + "%   D " + juce::String(s.decay)
+    const auto* preset = findPreset(*status.presets, status.presetKey());
+    const juce::String caption = preset && preset->envelope ? "Relative to preset" : "Offsets (no audition voice)";
+    g.drawText(caption + "   A " + juce::String(s.attack) + "%   D " + juce::String(s.decay)
         + "%   S " + juce::String(s.sustain) + "%   R " + juce::String(s.release) + "%",
         (int)r.getX(), previewBounds().getBottom() - 27, (int)r.getWidth(), 20, juce::Justification::centredLeft);
 }
@@ -513,6 +553,7 @@ void SoundFontEditor::mouseDown(const juce::MouseEvent& e)
         if (distance < nearest) { nearest = distance; draggedPoint = i; }
     }
     envelopeChanged = false;
+    dragStartSettings = previewSettings;
     draggedSelection = status.selection;
     envelopeGesture(true);
 }
@@ -537,12 +578,17 @@ void SoundFontEditor::mouseDrag(const juce::MouseEvent& e)
     if (draggedPoint < 0 || draggedSelection != status.selection) return;
     auto s = instrument.getPerformanceSettings();
     const auto r = envelopePlot();
-    const float x = (e.position.x - r.getX()) / r.getWidth();
-    if (draggedPoint == 0) s.attack = attackAxis.valueAt(x);
-    if (draggedPoint == 1) s.decay = decayFromPeak.valueAt(x - attackAxis.position(s.attack));
+    const float dx = e.getDistanceFromDragStartX() / r.getWidth();
+    const float dy = e.getDistanceFromDragStartY() / r.getHeight();
+    const auto adjust = [](EnvelopeAxis axis, int start, float delta)
+    {
+        return axis.valueAt(axis.position(start) + delta);
+    };
+    if (draggedPoint == 0) s.attack = adjust(attackAxis, dragStartSettings.attack, dx);
+    if (draggedPoint == 1) s.decay = adjust(decayFromPeak, dragStartSettings.decay, dx);
     if (draggedPoint == 1 || draggedPoint == 2)
-        s.sustain = sustainAxis.valueAt((e.position.y - r.getY()) / r.getHeight());
-    if (draggedPoint == 3) s.release = releaseFromOff.valueAt(x - noteOffPosition);
+        s.sustain = adjust(sustainAxis, dragStartSettings.sustain, dy);
+    if (draggedPoint == 3) s.release = adjust(releaseFromOff, dragStartSettings.release, dx);
     envelopeChanged |= s.attack != previewSettings.attack || s.decay != previewSettings.decay
                     || s.sustain != previewSettings.sustain || s.release != previewSettings.release;
     instrument.setPerformanceSettings(s, draggedSelection, false);
