@@ -141,8 +141,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
             auto settings = instrument.getPerformanceSettings();
             const int value = static_cast<int>(knobs[i].getValue());
             const auto member = performanceParameters[i].member;
-            const bool preview = settings.*member != value
-                && (member == &PerformanceSettings::strength || member == &PerformanceSettings::release);
+            const bool preview = settings.*member != value;
             settings.*member = value;
             instrument.setPerformanceSettings(settings, status.selection, member == &PerformanceSettings::strength);
             if (preview)
@@ -218,7 +217,7 @@ SoundFontEditor::SoundFontEditor(SoundFontProcessor& processor)
     auditionButton.setClickingTogglesState(true);
     auditionButton.setToggleState(instrument.autoAudition.load(), juce::dontSendNotification);
     auditionButton.setTitle("Auto Audition");
-    auditionButton.setTooltip("Preview presets, Assist Amount and envelope edits while stopped. Double-click a preset to replay.");
+    auditionButton.setTooltip("Preview presets, knob changes and envelope edits while stopped. Double-click a preset to replay.");
     auditionButton.setColour(juce::TextButton::textColourOffId, muted);
     auditionButton.setColour(juce::TextButton::textColourOnId, accent);
     auditionButton.onClick = [this]
